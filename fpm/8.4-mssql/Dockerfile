@@ -132,6 +132,8 @@ RUN set -eux; \
     docker-php-ext-enable sqlsrv pdo_sqlsrv; \
     \
     # 8) cleanup everything
+    # Stop GPG daemons before removing their binaries and socket directory.
+    gpgconf --kill all; \
     apk del .mssql-deps .phpize-deps; \
     rm -rf /root/.gnupg \
            "${ODBC_PKG}" "${ODBC_SIG}" \
