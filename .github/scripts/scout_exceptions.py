@@ -116,7 +116,7 @@ class Client:
         page = 1
         while True:
             result = self.query(LOOKUP, {"ctx": context, "q": {
-                # Query the organization's CVE records, then check each exact
+                # Query the organization's vulnerability records, then check each exact
                 # scope below. orgExceptionsOnly excludes image-scoped records.
                 "filter": {"cveId": cve, "sourceType": "SCOUT"},
                 "paging": {"page": page, "pageSize": 20},
@@ -180,13 +180,16 @@ def publish(client: Client, document: dict, image: str, directory: Path) -> None
         if justification not in JUSTIFICATIONS:
             raise ValueError("Cannot map not_affected without a supported OpenVEX justification")
         cve = statement["vulnerability"]["name"]
-        if not re.fullmatch(r"CVE-[0-9]{4}-[0-9]{4,}", cve):
+        # Scout sourceId and the API's cveId field also use DHI advisory IDs.
+        # Keep the verified identifier intact and require an exact inventory
+        # match below; never guess a CVE alias for a DHI assessment.
+        if not re.fullmatch(r"(?:CVE-[0-9]{4}-[0-9]{4,}|DHI-(?:[a-z0-9]{4}-){3}[a-z0-9]{4})", cve):
             raise ValueError(f"Unsupported vulnerability identifier: {cve}")
         if not matched:
             raise ValueError(f"Assessed package absent from Scout inventory: {assessed}")
         for package in matched:
             if not any(v["sourceId"] == cve for v in package.get("vulnerabilities") or []):
-                continue  # No reported CVE needs an exception; never create speculative exclusions.
+                continue  # No reported vulnerability needs an exception; never create speculative exclusions.
             key = (cve, package["purl"])
             if key in targets and targets[key]["justification"] != justification:
                 raise ValueError(f"Conflicting VEX justifications for {key}")

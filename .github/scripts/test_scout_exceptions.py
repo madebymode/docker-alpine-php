@@ -11,11 +11,14 @@ import scout_exceptions as scout
 from test_dhi_vex import BASE, IMAGE, PACKAGE, sbom, vex
 
 CVE = "CVE-2026-92392"
+DHI = "DHI-2oqu-g2wz-i6c5-457b"
 CANONICAL = "pkg:apk/alpine/curl@8.22.0-r1?os_name=alpine&os_version=3.24"
 
 
-def document():
-    return dhi_vex.derive(vex(), sbom(), IMAGE, BASE, "2026-10-25T16:50:00Z", "2026-10-26T16:00:00Z")
+def document(vulnerability=CVE):
+    upstream = vex()
+    upstream["statements"][0]["vulnerability"]["name"] = vulnerability
+    return dhi_vex.derive(upstream, sbom(), IMAGE, BASE, "2026-10-25T16:50:00Z", "2026-10-26T16:00:00Z")
 
 
 def exception(purl=CANONICAL, digest="sha256:" + "b" * 64):
@@ -25,8 +28,8 @@ def exception(purl=CANONICAL, digest="sha256:" + "b" * 64):
     }], "reason": {"justification": "INLINE_MITIGATIONS_ALREADY_EXIST"}}
 
 
-def packages(excepted=False, purl=CANONICAL):
-    return [{"purl": purl, "vulnerabilities": [{"sourceId": CVE, "isExcepted": excepted,
+def packages(excepted=False, purl=CANONICAL, vulnerability=CVE):
+    return [{"purl": purl, "vulnerabilities": [{"sourceId": vulnerability, "isExcepted": excepted,
             "vulnerabilityExceptions": [{"id": "existing-id"}] if excepted else []}]}]
 
 
@@ -56,6 +59,52 @@ class ScoutExceptionTests(unittest.TestCase):
         scout.publish(self.client, document(), IMAGE, self.directory)
         self.client.query.assert_not_called()
         self.assertFalse(json.loads((self.directory / "scout-exceptions.json").read_text())[0]["created"])
+
+    def test_dhi_identifier_is_preserved_for_creation_reuse_and_verification(self):
+        doc = document(DHI)
+        original = copy.deepcopy(doc)
+        for reuse in (False, True):
+            with self.subTest(reuse=reuse):
+                self.client.reset_mock()
+                self.client.existing.return_value = [exception()] if reuse else []
+                self.client.packages.side_effect = [packages(vulnerability=DHI), packages(True, vulnerability=DHI)]
+                scout.publish(self.client, doc, IMAGE, self.directory)
+                self.client.existing.assert_called_once_with(
+                    {"organization": "mxmd"}, "mxmd/php", "sha256:" + "b" * 64, DHI)
+                if reuse:
+                    self.client.query.assert_not_called()
+                else:
+                    self.assertEqual(self.client.query.call_args.args[1]["input"]["cveId"], DHI)
+                summary = json.loads((self.directory / "scout-exceptions.json").read_text())
+                self.assertEqual(summary[0]["cve"], DHI)
+                self.assertEqual(summary[0]["created"], not reuse)
+                self.assertTrue(summary[0]["isExcepted"])
+                self.assertEqual(doc, original)
+
+    def test_unreported_dhi_identifier_does_not_create_a_speculative_exception(self):
+        scout.publish(self.client, document(DHI), IMAGE, self.directory)
+        self.client.existing.assert_not_called()
+        self.client.query.assert_not_called()
+        self.assertEqual(json.loads((self.directory / "scout-exceptions.json").read_text()), [])
+
+    def test_unsupported_identifiers_are_still_rejected(self):
+        for identifier in ("DHI-invalid", "DHI-2oqu-g2wz-i6c5-457b-extra", "CVE-2026-invalid", "other-id"):
+            with self.subTest(identifier=identifier):
+                self.client.packages.side_effect = [packages()]
+                with self.assertRaisesRegex(ValueError, "Unsupported vulnerability identifier"):
+                    scout.publish(self.client, document(identifier), IMAGE, self.directory)
+        self.client.existing.assert_not_called()
+        self.client.query.assert_not_called()
+
+    def test_conflicting_dhi_statuses_block_publication(self):
+        doc = document(DHI)
+        conflict = copy.deepcopy(doc["statements"][0])
+        conflict["status"] = "affected"
+        doc["statements"].append(conflict)
+        self.client.packages.side_effect = [packages(vulnerability=DHI)]
+        with self.assertRaisesRegex(ValueError, "Conflicting VEX statuses"):
+            scout.publish(self.client, doc, IMAGE, self.directory)
+        self.client.query.assert_not_called()
 
     def test_different_version_or_platform_is_never_reused(self):
         self.client.existing.return_value = [exception(CANONICAL.replace("r1", "r0")), exception(digest="sha256:" + "c" * 64)]

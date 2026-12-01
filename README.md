@@ -116,8 +116,10 @@ warnings. `vexctl attest` creates the matching in-toto subjects, and ORAS publis
 the complete attestation unchanged as an OCI 1.1 referrer in Docker Hub. This
 preserves the existing image tags and digests. The same validated assessment is
 also registered with Scout's referrer service. Publication then uses the Docker
-Scout GraphQL API to create an organization exception for each reported CVE
-covered by a verified `not_affected` statement. Each exception names one exact
+Scout GraphQL API to create an organization exception for each reported CVE or
+DHI advisory covered by a verified `not_affected` statement. The verified
+identifier must match Scout's reported `sourceId` exactly; no CVE alias is inferred
+for a DHI advisory. Each exception names one exact
 platform digest and package version, retains the DHI rationale, and uses the
 corresponding OpenVEX justification. Reruns reuse matching exceptions. Publication
 reads the image back and requires `isExcepted: true` with the expected exception
