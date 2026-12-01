@@ -109,6 +109,30 @@ def package_inventory(sbom: dict) -> dict[str, dict[str, str]]:
     return inventory
 
 
+def unchanged_package_files(base: dict[str, str], child: dict[str, str]) -> bool:
+    """Accept dereferenced library aliases only alongside unchanged originals."""
+    if not base or not child or not all(base.values()) or not all(child.values()):
+        return False
+    if any(child.get(path) != checksum for path, checksum in base.items()):
+        return False
+    for path, checksum in child.items():
+        if path in base:
+            continue
+        # The hardened build uses cp -L for runtime dependencies. Scout records
+        # the resulting regular file at the SONAME path, whereas DHI's attached
+        # SBOM records only the fully versioned library. Require a same-directory
+        # numeric version extension and identical bytes from this same package;
+        # arbitrary added files and changed/missing originals remain forbidden.
+        if not re.fullmatch(r".+\.so(?:\.[0-9]+)*", path) or not any(
+            original.startswith(path + ".")
+            and re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", original[len(path) + 1:])
+            and expected == checksum
+            for original, expected in base.items()
+        ):
+            return False
+    return True
+
+
 def validate_passthrough(document: dict, base_sbom: dict, child_sbom: dict) -> None:
     """Refuse to derive assessments for modified or unverifiable packages."""
     if document.get("@context") != PREDICATE or not isinstance(document.get("statements"), list):
@@ -139,7 +163,7 @@ def validate_passthrough(document: dict, base_sbom: dict, child_sbom: dict) -> N
         # SBOM uses arch/distro/upstream. Both SBOMs were resolved for the same
         # platform; compare package coordinates and actual file contents.
         matches = [files for candidate, files in base.items() if purl(candidate)[:4] == (kind, namespace, name, version)]
-        if not checksums or not all(checksums.values()) or not matches or any(files != checksums for files in matches):
+        if not matches or not all(unchanged_package_files(files, checksums) for files in matches):
             raise ValueError(f"Refusing DHI VEX for a new, changed, or unverifiable package: {identity}")
 
 

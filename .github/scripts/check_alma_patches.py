@@ -39,11 +39,13 @@ def main() -> int:
         patches = {}
 
     changed = False
+    failed = False
     for version, branch in EOL_VERSIONS.items():
         try:
             commit = get_branch_head(branch)
         except Exception as exc:
             print(f"[error] {version} ({branch}): {exc}", file=sys.stderr)
+            failed = True
             continue
 
         current = patches.get(version, {}).get("commit", "")
@@ -54,6 +56,10 @@ def main() -> int:
         print(f"[update] {version}: {current[:12] or 'none'} -> {commit[:12]}")
         patches[version] = {"branch": branch, "commit": commit}
         changed = True
+
+    if failed:
+        print("AlmaLinux checks failed; leaving pinned commits unchanged.", file=sys.stderr)
+        return 1
 
     ALMA_PATCHES_FILE.write_text(json.dumps(patches, indent=2) + "\n")
 

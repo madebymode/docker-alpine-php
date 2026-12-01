@@ -59,6 +59,38 @@ class VexTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             dhi_vex.validate_passthrough(vex(), sbom(), sbom(identity=PACKAGE.replace("8.22.0-r1", "8.22.0-r2")))
 
+    def test_dereferenced_library_alias_requires_unchanged_versioned_original(self):
+        base = sbom()
+        child = sbom()
+        alias = copy.deepcopy(child["files"][0])
+        alias["SPDXID"] = "alias"
+        alias["fileName"] = "usr/lib/libcurl.so.4"
+        child["files"].append(alias)
+        child["relationships"].append({"spdxElementId": "package", "relatedSpdxElement": "alias", "relationshipType": "CONTAINS"})
+        dhi_vex.validate_passthrough(vex(), base, child)
+
+        for path in ("usr/lib/libcurl.so", "usr/lib/libcurl.so.4"):
+            alias["fileName"] = path
+            dhi_vex.validate_passthrough(vex(), base, child)
+
+        for path in ("usr/lib/libcurl.so.3", "usr/lib/libcurl.so.4.8.0.extra",
+                     "tmp/libcurl.so.4", "usr/lib/other.so.4", "usr/lib/added"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                alias["fileName"] = path
+                dhi_vex.validate_passthrough(vex(), base, child)
+
+        alias["fileName"] = "usr/lib/libcurl.so.4"
+        alias["checksums"][0]["checksumValue"] = "d" * 64
+        with self.assertRaises(ValueError):
+            dhi_vex.validate_passthrough(vex(), base, child)
+        alias["checksums"][0]["checksumValue"] = "c" * 64
+        child["files"][0]["checksums"][0]["checksumValue"] = "d" * 64
+        with self.assertRaises(ValueError):
+            dhi_vex.validate_passthrough(vex(), base, child)
+        child["files"].pop(0)
+        with self.assertRaises(ValueError):
+            dhi_vex.validate_passthrough(vex(), base, child)
+
     def test_missing_file_evidence_is_not_accepted(self):
         for child in (sbom(""), {**sbom(), "relationships": []}):
             with self.assertRaises(ValueError):

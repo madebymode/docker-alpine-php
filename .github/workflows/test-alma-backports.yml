@@ -1,0 +1,66 @@
+name: Test AlmaLinux PHP backports
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'cli/7.*/Dockerfile'
+      - 'cli/8.0/Dockerfile'
+      - 'cli/8.1/Dockerfile'
+      - 'fpm/7.*/Dockerfile'
+      - 'fpm/8.0/Dockerfile'
+      - 'fpm/8.1/Dockerfile'
+      - '.github/alma-patches.json'
+      - '.github/scripts/*alma*'
+      - '.github/workflows/test-alma-backports.yml'
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  backports:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['7.2', '7.3', '7.4', '8.0', '8.1']
+        sapi: [cli, fpm]
+    steps:
+      - uses: actions/checkout@v6.0.2
+      - name: Test patch inventory and update failures
+        run: python3 -m unittest discover -s .github/scripts -p 'test_alma_patches.py'
+      - name: Build patched PHP and its extensions
+        env:
+          VERSION: ${{ matrix.version }}
+          SAPI: ${{ matrix.sapi }}
+        run: |
+          set -euo pipefail
+          source "$SAPI/$VERSION/.env"
+          ALMA_COMMIT=$(jq -er --arg v "$VERSION" '.[$v].commit' .github/alma-patches.json)
+          docker build --target php-patcher --tag local/alma-regressions \
+            --build-arg PHP_VERSION="$PHP_VERSION" \
+            --build-arg ALPINE_VERSION="$ALPINE_VERSION" \
+            --build-arg ALMA_COMMIT="$ALMA_COMMIT" \
+            --file "$SAPI/$VERSION/Dockerfile" "$SAPI"
+      - name: Run vendor regression tests against rebuilt binaries
+        run: |
+          set -o pipefail
+          docker run --name alma-regressions -i --entrypoint sh local/alma-regressions \
+            < .github/scripts/run_alma_regressions.sh 2>&1 | tee alma-regressions.log
+      - name: Collect detailed test evidence
+        if: always()
+        run: |
+          docker cp alma-regressions:/tmp/alma-regressions.tar.gz . || true
+          docker rm alma-regressions || true
+      - name: Save results including failures and skips
+        if: always()
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: alma-${{ matrix.version }}-${{ matrix.sapi }}
+          path: |
+            alma-regressions.log
+            alma-regressions.tar.gz

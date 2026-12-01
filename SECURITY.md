@@ -19,6 +19,15 @@ Extensions are compiled against the patched PHP headers, and the final image
 includes the matching headers and extension configuration. Build checks confirm
 that SOAP loads in CLI and, for FPM images, through FPM.
 
+The [automated backport checks](.github/workflows/test-alma-backports.yml) cover
+all five EOL branches in both CLI and FPM images on linux/amd64. They verify
+the version of each configured SAPI and OPcache, extension loading, session
+persistence, SOAP requests, bcrypt behavior, and immediate exit after memory
+exhaustion with and without OPcache. They also run the PHPT tests supplied by
+the selected vendor patches. The release workflow requires these checks before
+publishing EOL images. Logs retain skipped tests and patches without PHPT tests
+as coverage gaps; the current PHP 7.2 and 7.3 patch sets supply no PHPT tests.
+
 ## What we tested
 
 On October 24, 2026, we tested our PHP 7.4.33 FPM build on **linux/amd64** with

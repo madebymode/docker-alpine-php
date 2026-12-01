@@ -54,15 +54,17 @@ PHP 7.2 through 8.1 no longer receive upstream security releases. These images u
 
 **Patcher stage:**
 1. Starts `FROM` the official PHP Alpine image for that version (e.g. `php:8.1.34-fpm-alpine3.22`)
-2. Downloads the CVE/GHSA-named patches listed in the pinned `php.spec`, in spec order
+2. Downloads CVE/GHSA patches, cumulative `php-from-*` backports, and `php-gh<number>` prerequisites listed in the pinned `php.spec`, in spec order
 3. Applies the patches to the extracted PHP source (`docker-php-source extract`)
 4. Stamps the AlmaLinux commit SHA into the PHP version so `php --version` reflects the patch set (e.g. `PHP 8.1.34-1.alma.cec9b5f678e7`)
-5. Recompiles the PHP binary using the same `./configure` flags as the original image (`php-config --configure-options`)
+5. Recompiles every configured PHP SAPI using the original image's `./configure` flags (`php-config --configure-options`), including CGI and phpdbg when present
 
 **Runtime stage:**
-Copies the patched `php` (and `php-fpm`) binary into a fresh copy of the official base image, then proceeds identically to the standard build — extensions, Composer, entrypoint.
+Copies the patched PHP binaries, rebuilt extensions, matching headers, and extension configuration into a fresh copy of the official base image, then installs runtime dependencies, Composer (CLI), and the entrypoint.
 
 The pinned AlmaLinux commit SHAs are tracked in [`.github/alma-patches.json`](.github/alma-patches.json). A daily workflow polls AlmaLinux for new commits on each EOL branch and triggers rebuilds when patches land.
+
+The [AlmaLinux backport tests](.github/workflows/test-alma-backports.yml) build all five EOL branches for both CLI and FPM on amd64. They check rebuilt extensions, session persistence, SOAP requests, bcrypt behavior, and the memory-exhaustion mitigation, then run any PHPT regression tests supplied by the selected patches against the rebuilt binaries. The release workflow runs these checks before publishing EOL images, including automated AlmaLinux updates. Results retain failures, skips, and patches without vendor tests for review. Missing patch files or failed branch checks stop the build or update rather than silently reducing coverage.
 
 **These images are for legacy applications migrating to a supported PHP version — not a long-term substitute for upgrading.**
 
@@ -454,6 +456,7 @@ The workflows discover image directories by finding any subdirectory with both a
 | [Build Docker Images](.github/workflows/release.yml) | Push to `master`; manual; reusable call | Builds and publishes all discovered images (or a selected subset). Publishes SBOM attestations, provenance, image tags, and GitHub releases. |
 | [Build DHI Images](.github/workflows/build-dhi.yml) | Manual; called by DHI update checker | Calls the release workflow restricted to `fpm-hardened`. |
 | [Check AlmaLinux PHP Security Patches](.github/workflows/check-alma-patches.yml) | Daily **08:00 UTC**; manual | Polls AlmaLinux's `rpms/php` for new commits on EOL branches (7.2–8.1). Updates `.github/alma-patches.json` and rebuilds all EOL images when patches change. |
+| [Test AlmaLinux PHP backports](.github/workflows/test-alma-backports.yml) | Relevant PRs; manual | Builds patched PHP and extensions for every EOL branch, CLI and FPM, and runs vendor PHPT regression tests on amd64. |
 | [Update PHP Alpine Versions](.github/workflows/update-php-alpine-versions.yml) | Daily **09:00 UTC**; manual | Checks Docker Hub for upstream PHP patch releases; bumps `.env` files and rebuilds affected images. |
 | [Check DHI Base Image Updates](.github/workflows/check-dhi-updates.yml) | Daily **10:00 UTC**; manual | Inspects DHI builder/runtime digests; commits changes to `dhi-digests.json` and rebuilds all hardened images when digests change. |
 | [Scan Docker Images for Fixes](.github/workflows/scan-docker-images.yml) | Daily **11:00 UTC**; manual | Runs Docker Scout across all published tags (both architectures). Triggers a fresh rebuild for any image with fixable CVEs. |

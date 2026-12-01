@@ -20,7 +20,7 @@ RUN set -eux; \
     mkdir -p /tmp/patches; \
     wget -q "https://git.almalinux.org/rpms/php/raw/commit/${ALMA_COMMIT}/SPECS/php.spec" \
          -O /tmp/php.spec; \
-    awk '/^Patch[0-9]+:/ { name=$2; if (tolower(name) ~ /-(cve|ghsa)-/) print name }' /tmp/php.spec \
+    awk '/^Patch[0-9]+:/ { name=$2; if (tolower(name) ~ /-(cve|ghsa)-/ || name ~ /^php-gh[0-9]+[.]patch$/ || name ~ /^php-from-[0-9.]+[.]patch$/) print name }' /tmp/php.spec \
         > /tmp/patch-order.txt; \
     while IFS= read -r name; do \
         wget -q "https://git.almalinux.org/rpms/php/raw/commit/${ALMA_COMMIT}/SOURCES/${name}" \
@@ -30,27 +30,32 @@ RUN set -eux; \
     test "$(wc -l < /tmp/patch-order.txt)" -gt 0
 
 WORKDIR /usr/src/php
-RUN printf 'alma-commit: %s\npatches:\n' "${ALMA_COMMIT}" > /etc/php-alma-patches.txt; \
+RUN set -eu; \
+    printf 'alma-commit: %s\npatches:\n' "${ALMA_COMMIT}" > /etc/php-alma-patches.txt; \
     while IFS= read -r name; do \
         p="/tmp/patches/${name}"; \
-        [ -f "$p" ] || continue; \
+        test -s "$p"; \
         echo "Applying: $p"; \
-        patch -p1 < "$p" || exit 1; \
+        patch --batch --forward -p1 < "$p"; \
         echo "  - ${name}" >> /etc/php-alma-patches.txt; \
     done < /tmp/patch-order.txt
 
-RUN ./configure $(php-config --configure-options) --with-iconv=/usr/local && \
+RUN set -eux; \
+    ./configure $(php-config --configure-options) --with-iconv=/usr/local; \
     SHORT_SHA=$(echo "${ALMA_COMMIT}" | cut -c1-12); \
     ORIG=$(awk -F'"' '/^#define PHP_VERSION "/{print $2; exit}' main/php_version.h); \
     sed -i "s|#define PHP_EXTRA_VERSION \"\"|#define PHP_EXTRA_VERSION \"-1.alma.${SHORT_SHA}\"|" main/php_version.h; \
     sed -i "s|#define PHP_VERSION \"${ORIG}\"|#define PHP_VERSION \"${ORIG}-1.alma.${SHORT_SHA}\"|" main/php_version.h; \
     sed -i '/^CFLAGS/s/$/ -Wno-incompatible-pointer-types/' Makefile && \
-    make -j$(nproc) sapi/cli/php && \
+    make -j$(nproc) && \
     cp sapi/cli/php /usr/local/bin/php && \
-    make install-headers
+    make install-modules install-headers && \
+    for tool in cgi/php-cgi phpdbg/phpdbg; do \
+        if [ -f "sapi/$tool" ]; then cp "sapi/$tool" "/usr/local/bin/${tool##*/}"; fi; \
+    done
 
 RUN docker-php-ext-configure gd --with-jpeg=/usr/include/ --with-freetype=/usr/include/ --with-webp=/usr/include/ && \
-    docker-php-ext-install \
+    docker-php-ext-install -j"$(nproc)" \
     bcmath exif bz2 gd intl mysqli pcntl pdo_mysql soap sockets zip
 
 FROM --platform=$TARGETPLATFORM php:${PHP_VERSION}-cli-alpine${ALPINE_VERSION}
@@ -59,7 +64,7 @@ ARG PHP_VERSION
 ARG ALPINE_VERSION
 ARG ALMA_COMMIT
 
-COPY --from=php-patcher /usr/local/bin/php /usr/local/bin/php
+COPY --from=php-patcher /usr/local/bin/ /usr/local/bin/
 COPY --from=php-patcher /usr/local/lib/php/extensions/ /usr/local/lib/php/extensions/
 COPY --from=php-patcher /usr/local/include/php/ /usr/local/include/php/
 COPY --from=php-patcher /usr/local/etc/php/conf.d/ /usr/local/etc/php/conf.d/

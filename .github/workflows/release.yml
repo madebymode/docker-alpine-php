@@ -236,6 +236,40 @@ jobs:
           username: ${{ secrets.DOCKER_HUB_USERNAME }}
           password: ${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}
 
+      - name: Verify AlmaLinux backports before publishing
+        if: ${{ env.ALMA_COMMIT != '' }}
+        env:
+          FRESH_BUILD: ${{ inputs.fresh_build || false }}
+        run: |
+          set -euo pipefail
+          BUILD_OPTIONS=(--pull)
+          if [[ "$FRESH_BUILD" == "true" ]]; then BUILD_OPTIONS+=(--no-cache); fi
+          docker buildx build --load --platform linux/amd64 --target php-patcher \
+            "${BUILD_OPTIONS[@]}" --tag local/alma-release-check \
+            --build-arg PHP_VERSION="$PHP_VERSION" \
+            --build-arg ALPINE_VERSION="$ALPINE_VERSION" \
+            --build-arg ALMA_COMMIT="$ALMA_COMMIT" \
+            --file "$DIR/Dockerfile" "./${{ matrix.type }}"
+          docker run --name alma-regressions --memory 8g -i --entrypoint sh local/alma-release-check \
+            < .github/scripts/run_alma_regressions.sh 2>&1 | tee alma-regressions.log
+
+      - name: Collect AlmaLinux regression evidence
+        if: ${{ always() && env.ALMA_COMMIT != '' }}
+        run: |
+          if docker container inspect alma-regressions > /dev/null 2>&1; then
+            docker cp alma-regressions:/tmp/alma-regressions.tar.gz . || true
+            docker rm alma-regressions
+          fi
+
+      - name: Save AlmaLinux regression evidence
+        if: ${{ always() && env.ALMA_COMMIT != '' }}
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: alma-${{ matrix.type }}-${{ matrix.version }}
+          path: |
+            alma-regressions.log
+            alma-regressions.tar.gz
+
       - name: Generate build timestamp
         run: echo "BUILD_TIMESTAMP=$(date +'%Y%m%d%H%M')" >> "$GITHUB_ENV"
 
