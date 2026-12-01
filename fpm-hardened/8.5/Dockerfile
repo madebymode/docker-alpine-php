@@ -1,15 +1,15 @@
 # syntax=docker/dockerfile:1
 #
-# Three-stage hardened PHP-FPM image for PHP 8.5.
+# Hardened PHP-FPM image for PHP 8.5.
 #
-# Stage 1 (builder):    dhi.io/php:8.5-dev — DHI's own dev variant, which ships
+# Builder stage:        dhi.io/php:8.5-dev — DHI's own dev variant, which ships
 #                       the PHP source in $PHP_SRC_DIR and a full phpize/compiler
 #                       environment. Compiling against DHI's exact headers avoids
 #                       the ABI mismatch caused by the official php:fpm-alpine
 #                       image (different PCRE2 linking, different compile flags).
-# Stage 2 (go-builder): compiles a static FastCGI health probe with no runtime
-#                       dependencies — replaces the PHP CLI in stage 3.
-# Stage 3 (runtime):    dhi.io/php:8.5-fpm — CIS-hardened, non-root,
+# Go builder stage:     compiles a static FastCGI health probe with no runtime
+#                       dependencies.
+# Runtime stage:        dhi.io/php:8.5-fpm — CIS-hardened, non-root,
 #                       read-only rootfs with no shell.
 #
 # FPM handles public web traffic, so this image intentionally omits:
@@ -26,8 +26,10 @@ ARG RUNTIME_BASE_IMAGE=dhi.io/php:${PHP_VERSION_MAJOR}-alpine${ALPINE_VERSION}-f
 ARG RUNTIME_BASE_REF=${RUNTIME_BASE_IMAGE}
 ARG RUNTIME_BASE_DIGEST
 
+FROM ${RUNTIME_BASE_REF} AS runtime-base
+
 # ---------------------------------------------------------------------------
-# Stage 1: builder — DHI dev variant
+# Builder — DHI dev variant
 # ---------------------------------------------------------------------------
 FROM ${BUILDER_BASE_REF} AS builder
 
@@ -61,7 +63,9 @@ RUN extension_dir="$(php-config --extension-dir)" && \
     mkdir -p /opt/dhi-extensions && \
     cp -a "$(dirname "$extension_dir")/." /opt/dhi-extensions/
 
-RUN mkdir -p /opt/runtime-libs && \
+# Keep libraries already shipped by the pinned DHI runtime base.
+RUN --mount=type=bind,from=runtime-base,target=/mnt/dhi-runtime \
+    mkdir -p /opt/runtime-libs && \
     find /opt/dhi-extensions -name '*.so' \
         -exec scanelf --needed --nobanner --format '%n\n' '{}' ';' | \
     tr ',' '\n' | grep -v '^$' | sort -u > /tmp/dep-names.txt; \
@@ -74,7 +78,13 @@ RUN mkdir -p /opt/runtime-libs && \
         find /lib /usr/lib -name "$lib" -print -quit 2>/dev/null; \
     done >> /tmp/dep-paths.txt; \
     sort -u /tmp/dep-paths.txt | while read -r f; do \
-        [ -n "$f" ] && cp -L --parents "$f" /opt/runtime-libs; \
+        [ -n "$f" ] || continue; \
+        lib="${f##*/}"; \
+        if [ -e "/mnt/dhi-runtime/lib/$lib" ] || [ -L "/mnt/dhi-runtime/lib/$lib" ] || \
+           [ -e "/mnt/dhi-runtime/usr/lib/$lib" ] || [ -L "/mnt/dhi-runtime/usr/lib/$lib" ]; then \
+            continue; \
+        fi; \
+        cp -L --parents "$f" /opt/runtime-libs || exit 1; \
     done
 
 RUN mkdir -p /opt/dhi-conf && \
@@ -99,7 +109,7 @@ RUN mkdir -p /opt/dhi-conf && \
         > /opt/dhi-conf/zz-fpm-pool.conf
 
 # ---------------------------------------------------------------------------
-# Stage 2: go-builder
+# Go builder
 # ---------------------------------------------------------------------------
 FROM golang:1.27-alpine3.24 AS go-builder
 
@@ -108,9 +118,9 @@ RUN cd /src && \
     CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /fcgi-health .
 
 # ---------------------------------------------------------------------------
-# Stage 3: hardened runtime
+# Hardened runtime
 # ---------------------------------------------------------------------------
-FROM ${RUNTIME_BASE_REF}
+FROM runtime-base
 
 ARG RUNTIME_BASE_IMAGE
 ARG RUNTIME_BASE_DIGEST
