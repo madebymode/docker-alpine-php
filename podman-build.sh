@@ -17,7 +17,7 @@ Usage:
   podman-multiarch.sh (--all | [--type TYPE] [--version VERSION]) [options]
 
 Options:
-  --type TYPE          Image family (for example: cli, fpm, fpm-hardened)
+  --type TYPE          Image family (cli, fpm, cli-hardened, or fpm-hardened)
   --version VERSION    Version directory (for example: 8.5 or 7.4)
   --all                Build every discovered image
   --force              Rebuild even when a recent local result exists
@@ -259,8 +259,11 @@ for target in "${TARGETS[@]}"; do
     ALMA_COMMIT=$(jq -r --arg v "$PHP_VERSION_MAJOR" '.[$v].commit // ""' .github/alma-patches.json)
   fi
 
-  if [[ "$TYPE" == "fpm-hardened" ]]; then
-    RUNTIME_BASE_IMAGE="dhi.io/php:${PHP_VERSION_MAJOR}-alpine${ALPINE_VERSION}-fpm"
+  if [[ "$TYPE" == *-hardened ]]; then
+    RUNTIME_BASE_IMAGE="dhi.io/php:${PHP_VERSION_MAJOR}-alpine${ALPINE_VERSION}"
+    if [[ "$TYPE" == "fpm-hardened" ]]; then
+      RUNTIME_BASE_IMAGE+="-fpm"
+    fi
     if ! RUNTIME_BASE_DIGEST=$(resolve_manifest_digest "$RUNTIME_BASE_IMAGE"); then
       echo "Warning: could not resolve digest for $RUNTIME_BASE_IMAGE; continuing without it" >&2
       RUNTIME_BASE_DIGEST=""

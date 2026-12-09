@@ -1,0 +1,12 @@
+services:
+  php-cli-hardened:
+    build:
+      context: ..
+      dockerfile: 8.2/Dockerfile
+      args:
+        PHP_VERSION_MAJOR: ${PHP_VERSION_MAJOR}
+        ALPINE_VERSION: ${ALPINE_VERSION}
+    image: mxmd/php:cli-hardened-8.2
+    read_only: true
+    tmpfs:
+      - /tmp

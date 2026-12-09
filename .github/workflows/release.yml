@@ -149,12 +149,15 @@ jobs:
           BUILDER_BASE_DIGEST=""
           BUILDER_BASE_REF=""
           RUNTIME_BASE_REF=""
-          if [[ "${{ matrix.type }}" == "fpm-hardened" ]]; then
+          if [[ "${{ matrix.type }}" == *-hardened ]]; then
             DIGEST_FILE=".github/dhi-digests.json"
-            BUILDER_BASE_IMAGE="dhi.io/php:${PHP_VERSION_MAJOR}-alpine${ALPINE_VERSION}-dev"
-            RUNTIME_BASE_IMAGE="dhi.io/php:${PHP_VERSION_MAJOR}-alpine${ALPINE_VERSION}-fpm"
             BUILDER_DIGEST_KEY="${PHP_VERSION_MAJOR}-alpine${ALPINE_VERSION}-dev"
-            RUNTIME_DIGEST_KEY="${PHP_VERSION_MAJOR}-alpine${ALPINE_VERSION}-fpm"
+            RUNTIME_DIGEST_KEY="${PHP_VERSION_MAJOR}-alpine${ALPINE_VERSION}"
+            if [[ "${{ matrix.type }}" == "fpm-hardened" ]]; then
+              RUNTIME_DIGEST_KEY+="-fpm"
+            fi
+            BUILDER_BASE_IMAGE="dhi.io/php:${BUILDER_DIGEST_KEY}"
+            RUNTIME_BASE_IMAGE="dhi.io/php:${RUNTIME_DIGEST_KEY}"
             BUILDER_BASE_DIGEST=$(jq -r --arg k "$BUILDER_DIGEST_KEY" '.[$k] // ""' "$DIGEST_FILE")
             RUNTIME_BASE_DIGEST=$(jq -r --arg k "$RUNTIME_DIGEST_KEY" '.[$k] // ""' "$DIGEST_FILE")
 
@@ -229,7 +232,7 @@ jobs:
           password: ${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}
 
       - name: Log in to DHI
-        if: ${{ matrix.type == 'fpm-hardened' }}
+        if: ${{ endsWith(matrix.type, '-hardened') }}
         uses: docker/login-action@v4.0.0
         with:
           registry: dhi.io
@@ -297,7 +300,7 @@ jobs:
         with:
           context: ./${{ matrix.type }}
           push: true
-          pull: ${{ matrix.type != 'fpm-hardened' || inputs.fresh_build || false }}
+          pull: ${{ !endsWith(matrix.type, '-hardened') || inputs.fresh_build || false }}
           no-cache: ${{ inputs.fresh_build || false }}
           platforms: linux/amd64,linux/arm64
           provenance: mode=max
@@ -319,7 +322,7 @@ jobs:
           file: ${{ env.DIR }}/Dockerfile
 
       - name: Install Docker Scout for hardened VEX publication
-        if: ${{ matrix.type == 'fpm-hardened' }}
+        if: ${{ endsWith(matrix.type, '-hardened') }}
         run: |
           scout_version=v1.30.0
           curl --fail --silent --show-error --location \
@@ -335,14 +338,14 @@ jobs:
           cache: false
 
       - name: Install pinned OpenVEX validator and attestation tool
-        if: ${{ matrix.type == 'fpm-hardened' }}
+        if: ${{ endsWith(matrix.type, '-hardened') }}
         run: |
           GOBIN="$RUNNER_TEMP/vexctl-bin" go install github.com/openvex/vexctl@9f3461445f0ab76553eac55132a9084a2d1a4e63
           GOBIN="$RUNNER_TEMP/vexctl-bin" go install oras.land/oras/cmd/oras@v1.3.6
           echo "$RUNNER_TEMP/vexctl-bin" >> "$GITHUB_PATH"
 
       - name: Publish verified DHI VEX exceptions for hardened image
-        if: ${{ matrix.type == 'fpm-hardened' }}
+        if: ${{ endsWith(matrix.type, '-hardened') }}
         env:
           IMAGE_DIGEST: ${{ steps.push-image.outputs.digest }}
           DOCKER_HUB_USERNAME: ${{ secrets.DOCKER_HUB_USERNAME }}
@@ -354,10 +357,10 @@ jobs:
             --output-dir vex-reports --publish
 
       - name: Save hardened VEX evidence
-        if: ${{ always() && matrix.type == 'fpm-hardened' }}
+        if: ${{ always() && endsWith(matrix.type, '-hardened') }}
         uses: actions/upload-artifact@v4.6.2
         with:
-          name: vex-${{ matrix.version }}
+          name: vex-${{ matrix.type }}-${{ matrix.version }}
           path: vex-reports/
           retention-days: 30
           if-no-files-found: warn

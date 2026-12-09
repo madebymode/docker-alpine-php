@@ -14,8 +14,11 @@ permissions:
 
 jobs:
   build-dhi:
+    strategy:
+      matrix:
+        image_type: [fpm-hardened, cli-hardened]
     uses: ./.github/workflows/release.yml
     with:
-      image_type: fpm-hardened
+      image_type: ${{ matrix.image_type }}
       ref: ${{ inputs.ref || github.sha }}
     secrets: inherit

@@ -1,6 +1,6 @@
 # Hardened PHP-FPM performance
 
-PHP 8.2–8.5 share [`_shared/zz-performance.ini`](_shared/zz-performance.ini).
+PHP 8.2–8.6 share [`_shared/zz-performance.ini`](_shared/zz-performance.ini).
 These images target production, so OPcache is enabled without a startup switch.
 The DHI runtime does not implement Server Side Up's `PHP_OPCACHE_*` environment
 variables; configure overrides with PHP INI files.

@@ -16,7 +16,8 @@ import dhi_vex
 import verify_fixes
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-IMAGE_TYPES = ("cli", "fpm", "fpm-hardened")
+HARDENED_IMAGE_TYPES = ("fpm-hardened", "cli-hardened")
+IMAGE_TYPES = ("cli", "fpm", *HARDENED_IMAGE_TYPES)
 PLATFORMS = ("linux/amd64", "linux/arm64")
 
 
@@ -72,7 +73,7 @@ def scan_images(repo_root: Path, reports_dir: Path, image_type: str, publish_vex
                 continue
 
             vex = {}
-            if kind == "fpm-hardened":
+            if kind in HARDENED_IMAGE_TYPES:
                 try:
                     vex_dir = reports_dir / f"{prefix}-vex"
                     vex = dhi_vex.prepare(f"{reference}@{digest}", vex_dir)
@@ -93,7 +94,7 @@ def scan_images(repo_root: Path, reports_dir: Path, image_type: str, publish_vex
                     "--only-severity", "high,critical", "--exit-code",
                     "--format", "markdown", "--output", str(report),
                 ]
-                if kind == "fpm-hardened":
+                if kind in HARDENED_IMAGE_TYPES:
                     command.extend(["--org", reference.split("/")[0], "--ignore-suppressed"])
                     if vex[platform]["vex"]:
                         command.extend(["--vex-location", vex[platform]["vex"]])
@@ -104,7 +105,7 @@ def scan_images(repo_root: Path, reports_dir: Path, image_type: str, publish_vex
                     report.with_suffix(".log").write_text(result.stdout + result.stderr)
                     decision_report = report
                     base_only = False
-                    if result.returncode == 2 and kind == "fpm-hardened":
+                    if result.returncode == 2 and kind in HARDENED_IMAGE_TYPES:
                         # Keep base CVEs in the audit report. Rebuilding the same
                         # pinned DHI cannot fix them; the digest updater owns that.
                         decision_report = report.with_name(report.stem + "-rebuild.md")

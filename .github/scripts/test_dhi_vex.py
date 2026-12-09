@@ -133,6 +133,21 @@ class VexTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             dhi_vex.recorded_base(missing, "linux/amd64")
 
+    def test_cli_base_is_taken_from_published_provenance(self):
+        platform = "linux/amd64"
+        record = provenance()
+        definition = record[platform]["SLSA"]["buildDefinition"]
+        cli_base = BASE.replace("-fpm@", "@")
+        args = definition["externalParameters"]["request"]["args"]
+        args["build-arg:RUNTIME_BASE_REF"] = cli_base
+        definition["resolvedDependencies"][0]["uri"] = "pkg:docker/dhi.io/php@8.5-alpine3.24?platform=linux%2Famd64"
+
+        self.assertEqual(dhi_vex.recorded_base(record, platform), cli_base)
+
+        args["build-arg:RUNTIME_BASE_REF"] = args["build-arg:BUILDER_BASE_REF"]
+        with self.assertRaises(ValueError):
+            dhi_vex.recorded_base(record, platform)
+
     def test_prepare_verifies_both_platforms_before_publication(self):
         document = vex()
         manifest = {"manifests": [{"digest": "sha256:" + value * 64, "platform": {"os": "linux", "architecture": arch}} for arch, value in (("amd64", "c"), ("arm64", "d"))]}

@@ -222,8 +222,11 @@ for target in "${TARGETS[@]}"; do
         ALMA_COMMIT=$(jq -r --arg v "$PHP_VERSION_MAJOR" '.[$v].commit // ""' "$ALMA_FILE")
     fi
 
-    if [[ "$TYPE" == "fpm-hardened" ]]; then
-        RUNTIME_BASE_IMAGE="dhi.io/php:${PHP_VERSION_MAJOR}-alpine${ALPINE_VERSION}-fpm"
+    if [[ "$TYPE" == *-hardened ]]; then
+      RUNTIME_BASE_IMAGE="dhi.io/php:${PHP_VERSION_MAJOR}-alpine${ALPINE_VERSION}"
+      if [[ "$TYPE" == "fpm-hardened" ]]; then
+        RUNTIME_BASE_IMAGE+="-fpm"
+      fi
         if ! RUNTIME_BASE_DIGEST="$(resolve_manifest_digest "$RUNTIME_BASE_IMAGE")"; then
             echo "Warning: could not resolve digest for $RUNTIME_BASE_IMAGE; base name label will still be set."
             RUNTIME_BASE_DIGEST=""

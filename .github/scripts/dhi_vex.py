@@ -75,8 +75,9 @@ def recorded_base(provenance: dict, platform: str, stage: str = "runtime") -> st
     if not args:
         args = slsa.get("invocation", {}).get("parameters", {}).get("args", {})
     reference = args.get(f"build-arg:{stage.upper()}_BASE_REF", "")
-    suffix = "fpm" if stage == "runtime" else "dev"
-    if not re.fullmatch(r"dhi\.io/php:[A-Za-z0-9_.-]+-" + suffix + "@" + DIGEST, reference):
+    suffix = r"(?:-fpm)?" if stage == "runtime" else "-dev"
+    tag = r"\d+\.\d+(?:\.\d+)?-alpine\d+\.\d+" + suffix
+    if not re.fullmatch(r"dhi\.io/php:" + tag + "@" + DIGEST, reference):
         raise ValueError(f"Missing digest-pinned DHI {stage} base for {platform}")
     image, digest = reference.split("@")
     dependencies = definition.get("resolvedDependencies", slsa.get("materials", []))
