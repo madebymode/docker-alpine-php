@@ -111,7 +111,7 @@ RUN mkdir -p /opt/dhi-conf && \
 # ---------------------------------------------------------------------------
 # Go builder
 # ---------------------------------------------------------------------------
-FROM golang:1.27-alpine3.24 AS go-builder
+FROM golang:1.27-alpine3.25 AS go-builder
 
 COPY _shared/go.mod _shared/fcgi-health.go /src/
 RUN cd /src && \

@@ -1,20 +1,46 @@
-# mxmd/php — Alpine-based PHP images (7.2–8.5)
+# mxmd/php — Alpine-based PHP images (7.2–8.6)
 
 Multi-architecture (`linux/amd64`, `linux/arm64`) PHP images built on Alpine Linux for development and production use. Published to [`mxmd/php`](https://hub.docker.com/r/mxmd/php) on Docker Hub.
 
 ---
 
-## Image Families
+## Hardened FPM for Production
 
-Three image families cover the range from local development to hardened production:
+For production in 2027, use a **hardened FPM image on PHP 8.3–8.6**. Start with PHP 8.6 for new deployments when your application and dependencies support it. The hardened images use a CIS-hardened Docker base, run as a non-root user, and support a read-only root filesystem.
+
+| PHP | Production image | Upstream security support through |
+| --- | --- | --- |
+| 8.6 | `mxmd/php:fpm-hardened-8.6` | December 31, 2030 |
+| 8.5 | `mxmd/php:fpm-hardened-8.5` | December 31, 2029 |
+| 8.4 | `mxmd/php:fpm-hardened-8.4` | December 31, 2028 |
+| 8.3 | `mxmd/php:fpm-hardened-8.3` | December 31, 2027 |
+
+PHP 8.2 reaches end of life on December 31, 2026. Starting in 2027, keeping PHP 8.2 or older patched requires downstream backports. Use those branches only while migrating to a supported release. [PHP support schedule](https://www.php.net/supported-versions.php)
+
+An AI-generated backport can compile and pass existing tests while leaving the vulnerability reachable or introducing a regression. Use traceable vendor patches where available, have a maintainer review the patch and its prerequisites, and run targeted regression tests against the exact image you deploy. [Backport validation and coverage gaps](SECURITY.md#legacy-php-and-security-backports)
+
+See [Hardened FPM with Docker Compose](#hardened-fpm-with-docker-compose) for deployment settings.
+
+## Hardened CLI for Production
+
+Use `mxmd/php:cli-hardened-8.3` through `mxmd/php:cli-hardened-8.6` for production queue workers, scheduled jobs, and PHP commands in 2027. The `cli-hardened-8.2` tag is available for legacy workloads during migration and follows the PHP 8.2 support deadline above.
+
+These images compile extensions in a DHI PHP dev stage and ship them on the matching minimal DHI PHP CLI runtime. PHP runs directly as UID and GID 65532. Build application dependencies, including Composer packages, in a separate build stage and include them with your application.
+
+```bash
+docker run --rm --read-only --tmpfs /tmp \
+  --mount "type=bind,source=$PWD,target=/app,readonly" \
+  mxmd/php:cli-hardened-8.6 artisan --version
+```
+
+Mount any directories the application needs to write, such as Laravel's `storage/`, with permissions for UID 65532. Set `PHP_INI_SCAN_DIR` or mount additional INI files at `/opt/mode/conf.d` to configure PHP.
+
+## Standard CLI and FPM
 
 | Family | Tags | Use case |
 | --- | --- | --- |
-| **CLI** | `8.5-cli`, `8.5.12-cli` | Artisan commands, queue workers, cron jobs, CI runners — any workload that does not receive inbound HTTP |
-| **FPM** | `8.5-fpm`, `8.5.12-fpm` | PHP-FPM for development or trusted internal environments |
-| **Hardened FPM** | `fpm-hardened-8.5` | PHP-FPM for production web traffic — non-root, read-only rootfs, CIS-hardened base |
-
-For production use, run the **hardened FPM** image on a **currently supported PHP version (8.2 or later)**. The standard CLI and FPM images are development-oriented and include Composer, vim, and other tooling not suited for a production attack surface.
+| **CLI** | `8.6-cli`, `8.6.0-cli` | Artisan commands, queue workers, cron jobs, CI runners — any workload that does not receive inbound HTTP |
+| **FPM** | `8.6-fpm`, `8.6.0-fpm` | PHP-FPM for development or trusted internal environments |
 
 ---
 
@@ -42,9 +68,11 @@ independent of the standard images' entrypoint toggle.
 
 ## How Images Are Built
 
-### Active PHP versions (8.2–8.5)
+### Standard images built from official PHP bases (8.2–8.6)
 
 Standard CLI and FPM images are built directly from the [official PHP Alpine images](https://hub.docker.com/_/php) on Docker Hub. The base image provides PHP compiled and configured by the PHP Docker maintainers; this repo adds the extensions, tooling, and entrypoint needed for typical Laravel/PHP application stacks.
+
+Standard CLI and FPM images for PHP 8.2–8.6 use Alpine 3.25. The PHP 8.4 MSSQL variants use Alpine 3.24, which is listed in the [Microsoft ODBC Driver support matrix](https://learn.microsoft.com/sql/connect/odbc/linux-mac/system-requirements).
 
 Each `.env` file in `cli/<version>/` and `fpm/<version>/` pins the PHP patch version and Alpine line. A daily workflow checks Docker Hub for upstream patch releases (e.g. `8.5.11` → `8.5.12`) and automatically bumps the version, commits, and triggers a rebuild.
 
@@ -75,6 +103,8 @@ Hardened images use [CIS Docker Hardened Images (DHI)](https://dhi.io) as both t
 1. **Builder** (`dhi.io/php:<version>-alpine<alpine>-dev`): compiles PHP extensions from source using `phpize`, collects runtime `.so` files and their transitive library dependencies
 2. **Go builder** (`golang:alpine`): compiles a static `fcgi-health` binary used as the FPM health probe
 3. **Runtime** (`dhi.io/php:<version>-alpine<alpine>-fpm`): a CIS-hardened, non-root, read-only base — copies only the compiled extension artifacts, runtime libraries, and the health probe
+
+The DHI PHP stages use Alpine 3.24. The Go stage uses Alpine 3.25 and copies only the statically linked probe into the runtime.
 
 The DHI base image digests are pinned in [`.github/dhi-digests.json`](.github/dhi-digests.json) and updated daily. A digest change triggers a full rebuild of all hardened versions.
 
@@ -150,7 +180,7 @@ Install the [Docker Scout CLI](https://docs.docker.com/scout/install/) and `jq`
 first, and use `docker login` if Docker Hub requests authentication.
 
 ```bash
-# Choose a hardened PHP tag (8.2, 8.3, 8.4, or 8.5) and platform.
+# Choose a hardened PHP tag (8.2, 8.3, 8.4, 8.5, or 8.6) and platform.
 IMAGE=mxmd/php:fpm-hardened-8.5
 PLATFORM=linux/amd64
 
@@ -282,26 +312,32 @@ and remaining coverage gaps.
 ### Pulling Images
 
 ```bash
-# Latest patch release for a major version
-docker pull mxmd/php:8.5-cli
-docker pull mxmd/php:8.5-fpm
+# Production hardened FPM
+docker pull mxmd/php:fpm-hardened-8.6
+
+# Latest patch release for a PHP series
+docker pull mxmd/php:8.6-cli
+docker pull mxmd/php:8.6-fpm
 
 # Specific patch version
-docker pull mxmd/php:8.5.12-fpm
-
-# Production hardened FPM
-docker pull mxmd/php:fpm-hardened-8.5
+docker pull mxmd/php:8.6.0-fpm
 ```
 
 ### Available Versions
 
-**Active (upstream-supported):**
+**Recommended for 2027:**
+
+- [8.6-cli](https://hub.docker.com/r/mxmd/php/tags?page=1&name=8.6-cli), [8.6-fpm](https://hub.docker.com/r/mxmd/php/tags?page=1&name=8.6-fpm), [fpm-hardened-8.6](https://hub.docker.com/r/mxmd/php/tags?page=1&name=fpm-hardened-8.6)
 - [8.5-cli](https://hub.docker.com/r/mxmd/php/tags?page=1&name=8.5-cli), [8.5-fpm](https://hub.docker.com/r/mxmd/php/tags?page=1&name=8.5-fpm), [fpm-hardened-8.5](https://hub.docker.com/r/mxmd/php/tags?page=1&name=fpm-hardened-8.5)
 - [8.4-cli](https://hub.docker.com/r/mxmd/php/tags?page=1&name=8.4-cli), [8.4-fpm](https://hub.docker.com/r/mxmd/php/tags?page=1&name=8.4-fpm), [fpm-hardened-8.4](https://hub.docker.com/r/mxmd/php/tags?page=1&name=fpm-hardened-8.4), [8.4-mssql-cli](https://hub.docker.com/r/mxmd/php/tags?page=1&name=8.4-mssql-cli)
 - [8.3-cli](https://hub.docker.com/r/mxmd/php/tags?page=1&name=8.3-cli), [8.3-fpm](https://hub.docker.com/r/mxmd/php/tags?page=1&name=8.3-fpm), [fpm-hardened-8.3](https://hub.docker.com/r/mxmd/php/tags?page=1&name=fpm-hardened-8.3)
+
+**Legacy (PHP 8.2 upstream support ends December 31, 2026):**
+
 - [8.2-cli](https://hub.docker.com/r/mxmd/php/tags?page=1&name=8.2-cli), [8.2-fpm](https://hub.docker.com/r/mxmd/php/tags?page=1&name=8.2-fpm), [fpm-hardened-8.2](https://hub.docker.com/r/mxmd/php/tags?page=1&name=fpm-hardened-8.2)
 
 **EOL (AlmaLinux security backports applied):**
+
 - [8.1-cli](https://hub.docker.com/r/mxmd/php/tags?page=1&name=8.1-cli), [8.1-fpm](https://hub.docker.com/r/mxmd/php/tags?page=1&name=8.1-fpm)
 - [8.0-cli](https://hub.docker.com/r/mxmd/php/tags?page=1&name=8.0-cli), [8.0-fpm](https://hub.docker.com/r/mxmd/php/tags?page=1&name=8.0-fpm)
 - [7.4-cli](https://hub.docker.com/r/mxmd/php/tags?page=1&name=7.4-cli), [7.4-fpm](https://hub.docker.com/r/mxmd/php/tags?page=1&name=7.4-fpm)
@@ -315,7 +351,7 @@ docker pull mxmd/php:fpm-hardened-8.5
 ```yaml
 services:
   php:
-    image: mxmd/php:fpm-hardened-8.5
+    image: mxmd/php:fpm-hardened-8.6
     user: "${HOST_USER_UID:-1000}:${HOST_USER_GID:-1000}"
     security_opt:
       - no-new-privileges:true
@@ -347,7 +383,7 @@ for Laravel and Craft CMS layouts, persistence, and permissions, and
 for the Docker daemon default and runtime checks.
 
 See per-version READMEs for full Compose examples:
-[fpm-hardened/8.5](fpm-hardened/8.5/README.md) · [fpm-hardened/8.4](fpm-hardened/8.4/README.md) · [fpm-hardened/8.3](fpm-hardened/8.3/README.md) · [fpm-hardened/8.2](fpm-hardened/8.2/README.md)
+[fpm-hardened/8.6](fpm-hardened/8.6/README.md) · [fpm-hardened/8.5](fpm-hardened/8.5/README.md) · [fpm-hardened/8.4](fpm-hardened/8.4/README.md) · [fpm-hardened/8.3](fpm-hardened/8.3/README.md) · [fpm-hardened/8.2](fpm-hardened/8.2/README.md)
 
 ### Host UID/GID Variables
 
@@ -448,7 +484,7 @@ list and can be published with `podman manifest push --all`.
 
 ## CI / Automation
 
-The workflows discover image directories by finding any subdirectory with both a `.env` and a `Dockerfile`. Full builds include CLI/FPM for PHP 7.2–8.5, the 8.4 MSSQL variants, and hardened FPM for PHP 8.2–8.5. Each build reads its PHP version, Alpine line, and tag settings from the `.env` file.
+The workflows discover image directories by finding any subdirectory with both a `.env` and a `Dockerfile`. Full builds include CLI/FPM for PHP 7.2–8.6, the 8.4 MSSQL variants, and hardened CLI and FPM for PHP 8.2–8.6. Each build reads its PHP version, Alpine line, and tag settings from the `.env` file.
 
 ### Workflow Overview
 
@@ -470,6 +506,7 @@ The workflows discover image directories by finding any subdirectory with both a
 | Standard CLI/FPM | `8.5.12-cli`, `8.5-cli`, `8.5.12-fpm`, `8.5-fpm` |
 | MSSQL | `8.4.27-mssql-cli`, `8.4-mssql-cli` (and `-fpm` variants) |
 | Hardened FPM | `fpm-hardened-8.5` |
+| Hardened CLI | `cli-hardened-8.6` |
 
 Each tag also gets a timestamped variant (`-YYYYMMDDHHMM`). GitHub Releases are created for new tag prefixes and for each new published manifest digest. Digest releases include the Docker digest, all published tags, and digest-pinned pull references.
 

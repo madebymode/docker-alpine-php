@@ -5,9 +5,10 @@
 We've integrated available AlmaLinux security backports into our PHP 7.2–8.1
 CLI and FPM images. The testing described below checks how those patches behave
 in our PHP 7.4 FPM build. This is a best-effort approach to keeping legacy applications running
-while you move to a supported PHP version. For new production deployments,
-we recommend a hardened image on a PHP branch that still receives upstream
-security updates.
+while you move to a supported PHP version. For production web traffic in 2027,
+use hardened FPM on PHP 8.3–8.6. PHP 8.2 reaches end of life on December 31, 2026.
+See the [2027 production image guidance](README.md#hardened-fpm-for-production)
+and the [PHP support schedule](https://www.php.net/supported-versions.php).
 
 Each build applies patches from a specific commit recorded in
 [`.github/alma-patches.json`](.github/alma-patches.json), then recompiles PHP.

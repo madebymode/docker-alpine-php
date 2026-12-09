@@ -132,11 +132,12 @@ class ScanImagesTests(unittest.TestCase):
             {"type": "fpm", "version": "8.5"},
         ])
         scans = [command for command in self.commands if command[1] == "scout"]
-        self.assertEqual(len(scans), 6)
+        self.assertEqual(len(scans), len(scanner.IMAGE_TYPES) * len(scanner.PLATFORMS))
         for command in scans:
+            hardened = "-hardened" in command[3]
             self.assertNotIn("--ignore-base", command)
-            self.assertEqual("--only-vex-affected" in command, "fpm-hardened" in command[3])
-            if "fpm-hardened" in command[3]:
+            self.assertEqual("--only-vex-affected" in command, hardened)
+            if hardened:
                 self.assertIn("--ignore-suppressed", command)
                 self.assertEqual(command[command.index("--org") + 1], "mxmd")
                 platform = command[command.index("--platform") + 1]

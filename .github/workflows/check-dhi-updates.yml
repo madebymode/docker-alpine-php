@@ -37,16 +37,26 @@ jobs:
           DIGEST_FILE=".github/dhi-digests.json"
           [[ -f "$DIGEST_FILE" ]] || echo '{}' > "$DIGEST_FILE"
 
-          for env_file in fpm-hardened/*/.env; do
+          declare -A inspected=()
+          for env_file in fpm-hardened/*/.env cli-hardened/*/.env; do
             unset PHP_VERSION_MAJOR ALPINE_VERSION
             set -a; source "$env_file"; set +a
 
-            for variant in dev fpm; do
-              tag="dhi.io/php:${PHP_VERSION_MAJOR}-alpine${ALPINE_VERSION}-${variant}"
-              key="${PHP_VERSION_MAJOR}-alpine${ALPINE_VERSION}-${variant}"
+            base_key="${PHP_VERSION_MAJOR}-alpine${ALPINE_VERSION}"
+            runtime_key="$base_key"
+            if [[ "$env_file" == fpm-hardened/* ]]; then
+              runtime_key+="-fpm"
+            fi
+
+            for key in "${base_key}-dev" "$runtime_key"; do
+              if [[ -n "${inspected[$key]:-}" ]]; then
+                continue
+              fi
+              inspected[$key]=1
+              tag="dhi.io/php:$key"
 
               echo "Inspecting $tag ..." >&2
-              current=$(docker buildx imagetools inspect "$tag" --format '{{.Manifest.Digest}}' 2>/dev/null)
+              current=$(docker buildx imagetools inspect "$tag" --format '{{.Manifest.Digest}}' 2>/dev/null) || current=""
 
               if [[ -z "$current" ]]; then
                 echo "WARNING: could not inspect $tag — skipping" >&2
