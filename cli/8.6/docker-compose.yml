@@ -1,0 +1,14 @@
+services:
+  php86-alpine:
+    build:
+      context: ..
+      dockerfile: 8.6/Dockerfile
+      args:
+        PLATFORM: ${PLATFORM}
+        PHP_VERSION: ${PHP_VERSION}
+        ALPINE_VERSION: ${ALPINE_VERSION}
+    image: madebymode/php86-cli-alpine:latest
+    environment:
+      HOST_ENV: development
+      HOST_USER_UID: 1000
+      HOST_USER_GID: 1000
