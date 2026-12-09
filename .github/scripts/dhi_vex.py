@@ -19,6 +19,7 @@ PLATFORMS = ("linux/amd64", "linux/arm64")
 PREDICATE = "https://openvex.dev/ns/v0.2.0"
 DIGEST = r"sha256:[0-9a-f]{64}"
 AUTHOR = "https://github.com/madebymode"
+DHI_KEY_URL = "https://registry.scout.docker.com/keyring/dhi/latest.pub"
 
 
 def run(command: list[str], directory: Path, name: str, cwd: Path | None = None) -> str:
@@ -32,11 +33,22 @@ def docker(arguments: list[str], directory: Path, name: str) -> str:
     return run(["docker", *arguments], directory, name)
 
 
-def retrieve_verified_vex(source: str, platform: str, upstream: Path, directory: Path) -> str:
+def fetch_signing_key(directory: Path) -> Path:
+    # Scout loads the key for each attestation. Use one validated download for
+    # both architectures so a bad response cannot interrupt a batch of checks.
+    key = directory / "dhi-signing-key.pem"
+    run(["curl", "--disable", "--fail", "--silent", "--show-error", "--retry", "3",
+         "--connect-timeout", "10", "--max-time", "30", "--output", str(key),
+         DHI_KEY_URL], directory, "dhi-key-download")
+    run(["openssl", "pkey", "-pubin", "-in", str(key), "-noout"], directory, "dhi-key-validate")
+    return key
+
+
+def retrieve_verified_vex(source: str, platform: str, upstream: Path, directory: Path, key: Path) -> str:
     """Verify Docker's signature even when DHI has no public Rekor entry."""
     architecture = platform.split("/")[1]
     command = ["scout", "vex", "get", f"registry://{source}", "--platform", platform,
-               "--verify", "--output", str(upstream)]
+               "--verify", "--key", str(key), "--output", str(upstream)]
     upstream.unlink(missing_ok=True)
     try:
         docker(command, directory, f"{architecture}-vex-runtime")
@@ -245,6 +257,7 @@ def prepare(image: str, directory: Path, expected_base: str | None = None) -> di
     provenance = json.loads(docker(["buildx", "imagetools", "inspect", image, "--format", "{{json .Provenance}}"], directory, "provenance"))
     manifest = json.loads(docker(["buildx", "imagetools", "inspect", image, "--raw"], directory, "manifest"))
     repository = image.split("@")[0]
+    key = fetch_signing_key(directory)
     bundle = {}
     for platform in PLATFORMS:
         architecture = platform.split("/")[1]
@@ -256,7 +269,7 @@ def prepare(image: str, directory: Path, expected_base: str | None = None) -> di
         upstream = directory / f"{architecture}.upstream.vex.json"
         source = base
         try:
-            verification = retrieve_verified_vex(source, platform, upstream, directory)
+            verification = retrieve_verified_vex(source, platform, upstream, directory, key)
         except subprocess.CalledProcessError as exc:
             if "no VEX attestations found for image" not in (exc.stdout or "") + (exc.stderr or ""):
                 raise

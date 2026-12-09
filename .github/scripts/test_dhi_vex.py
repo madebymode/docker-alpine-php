@@ -170,6 +170,13 @@ class VexTests(unittest.TestCase):
             bundle = dhi_vex.prepare(IMAGE, directory, BASE)
             self.assertEqual(len(bundle), 2)
             self.assertFalse(any("add" in call for call in calls))
+            download, verification = [call.args[0] for call in runner.call_args_list]
+            key = str(directory / "dhi-signing-key.pem")
+            self.assertEqual(download[0], "curl")
+            self.assertIn("--retry", download)
+            self.assertEqual(download[-2:], [key, dhi_vex.DHI_KEY_URL])
+            self.assertEqual(verification, ["openssl", "pkey", "-pubin", "-in", key, "-noout"])
+            runner.reset_mock()
             with patch.object(dhi_vex.scout_exceptions, "Client"), patch.object(dhi_vex.scout_exceptions, "publish") as exceptions:
                 dhi_vex.publish(bundle, directory)
                 self.assertEqual(exceptions.call_count, 2)
@@ -180,7 +187,9 @@ class VexTests(unittest.TestCase):
             self.assertEqual(len(registrations), 2)
             self.assertTrue(all("--referrer" in call for call in registrations))
             retrievals = [call for call in calls if call[:3] == ["scout", "vex", "get"]]
+            self.assertEqual(len(retrievals), 2)
             self.assertTrue(all("--verify" in call for call in retrievals))
+            self.assertEqual([call[call.index("--key") + 1] for call in retrievals], [key, key])
             self.assertTrue(all("registry://" + BASE in call for call in retrievals))
             for source in bundle.values():
                 child = json.loads(Path(source["vex"]).read_text())
@@ -223,11 +232,25 @@ class VexTests(unittest.TestCase):
             Path(arguments[arguments.index("--output") + 1]).write_text(json.dumps(vex() if arguments[1] == "vex" else sbom()))
             return ""
 
-        with tempfile.TemporaryDirectory() as temporary, patch.object(dhi_vex, "docker", side_effect=docker), patch.object(dhi_vex, "validate_and_attest", return_value=Path("validated.intoto.json")):
+        with tempfile.TemporaryDirectory() as temporary, patch.object(dhi_vex, "docker", side_effect=docker), patch.object(dhi_vex, "fetch_signing_key", return_value=Path("key.pem")), patch.object(dhi_vex, "validate_and_attest", return_value=Path("validated.intoto.json")):
             bundle = dhi_vex.prepare(IMAGE, Path(temporary))
         self.assertTrue(bundle["linux/amd64"]["vex"])
         self.assertEqual(bundle["linux/arm64"]["vex"], "")
         self.assertEqual(bundle["linux/arm64"]["attestation"], "")
+
+    def test_invalid_signing_key_blocks_attestation_retrieval(self):
+        results = [subprocess.CompletedProcess("curl", 0, "", ""),
+                   subprocess.CompletedProcess("openssl", 1, "", "Could not read public key")]
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            patch.object(dhi_vex, "docker", return_value="{}") as docker,
+            patch.object(dhi_vex.subprocess, "run", side_effect=results),
+        ):
+            directory = Path(temporary)
+            with self.assertRaises(subprocess.CalledProcessError):
+                dhi_vex.prepare(IMAGE, directory)
+            self.assertEqual(docker.call_count, 2)
+            self.assertIn("Could not read public key", (directory / "dhi-key-validate.log").read_text())
 
     def test_strict_vexctl_validation_is_required_before_attesting(self):
         with tempfile.TemporaryDirectory() as temporary, patch.object(dhi_vex, "run", side_effect=subprocess.CalledProcessError(1, "vexctl")) as run:
@@ -256,17 +279,19 @@ class VexTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary, patch.object(dhi_vex, "docker", side_effect=docker):
             directory = Path(temporary)
             upstream = directory / "upstream.json"
-            mode = dhi_vex.retrieve_verified_vex(BASE, "linux/amd64", upstream, directory)
+            key = directory / "key.pem"
+            mode = dhi_vex.retrieve_verified_vex(BASE, "linux/amd64", upstream, directory, key)
             self.assertEqual(mode, "docker-signature-without-transparency-log")
             self.assertEqual(len(calls), 2)
             self.assertTrue(all("--verify" in command for command, _ in calls))
+            self.assertEqual([command[command.index("--key") + 1] for command, _ in calls], [str(key), str(key)])
             self.assertTrue(all("registry://" + BASE in command for command, _ in calls))
             self.assertEqual([name for _, name in calls], ["amd64-vex-runtime", "amd64-vex-runtime-skip-tlog"])
 
     def test_successful_rekor_verification_does_not_retry(self):
         with tempfile.TemporaryDirectory() as temporary, patch.object(dhi_vex, "docker", return_value="") as docker:
             directory = Path(temporary)
-            mode = dhi_vex.retrieve_verified_vex(BASE, "linux/arm64", directory / "upstream.json", directory)
+            mode = dhi_vex.retrieve_verified_vex(BASE, "linux/arm64", directory / "upstream.json", directory, directory / "key.pem")
             self.assertEqual(mode, "signature-and-transparency-log")
             self.assertEqual(docker.call_count, 1)
             self.assertNotIn("--skip-tlog", docker.call_args.args[0])
@@ -276,7 +301,7 @@ class VexTests(unittest.TestCase):
             with self.subTest(error=error), tempfile.TemporaryDirectory() as temporary, patch.object(dhi_vex, "docker", side_effect=subprocess.CalledProcessError(1, "docker", stderr=error)) as docker:
                 directory = Path(temporary)
                 with self.assertRaises(subprocess.CalledProcessError):
-                    dhi_vex.retrieve_verified_vex(BASE, "linux/amd64", directory / "upstream.json", directory)
+                    dhi_vex.retrieve_verified_vex(BASE, "linux/amd64", directory / "upstream.json", directory, directory / "key.pem")
                 self.assertEqual(docker.call_count, 1)
 
     def test_signature_failure_after_missing_rekor_entry_still_blocks(self):
@@ -286,7 +311,7 @@ class VexTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary, patch.object(dhi_vex, "docker", side_effect=failures) as docker:
             directory = Path(temporary)
             with self.assertRaisesRegex(subprocess.CalledProcessError, "non-zero exit"):
-                dhi_vex.retrieve_verified_vex(BASE, "linux/amd64", directory / "upstream.json", directory)
+                dhi_vex.retrieve_verified_vex(BASE, "linux/amd64", directory / "upstream.json", directory, directory / "key.pem")
             self.assertEqual(docker.call_count, 2)
 
 
