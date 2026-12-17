@@ -115,8 +115,7 @@ Current state (17 December 2026 security release):
 
 | PHP | Base | Why |
 |---|---|---|
-| 8.2 | alpine3.22 | DHI has not yet published 8.2.37 on alpine3.24 |
-| 8.3, 8.4, 8.5, 8.6 | alpine3.24 | DHI published 8.3.38, 8.4.29, 8.5.14 and 8.6.1 on 3.24; moved back the same day |
+| 8.2, 8.3, 8.4, 8.5, 8.6 | alpine3.24 | DHI published 8.2.37, 8.3.38, 8.4.29, 8.5.14 and 8.6.1 on 3.24; all moved back the same day |
 
 **Why move to 3.22 during a PHP security release:** DHI's 3.22 images get PHP security releases roughly 10 to 11 hours before its 3.24 images. With a critical CVE, that is 10 to 11 fewer hours running a known-vulnerable PHP once the fix is public. The details are in [docker-hardened-images/catalog#801](https://github.com/docker-hardened-images/catalog/issues/801), especially [this comment](https://github.com/docker-hardened-images/catalog/issues/801#issuecomment-7813450571).
 
