@@ -18,6 +18,7 @@
 #   - Composer  (build tool, no place in a production runtime)
 
 ARG PHP_VERSION_MAJOR=8.2
+# DHI ships PHP security fixes on alpine3.22 first; see docs/builds.md (catalog#801).
 ARG ALPINE_VERSION
 ARG BUILDER_BASE_IMAGE=dhi.io/php:${PHP_VERSION_MAJOR}-alpine${ALPINE_VERSION}-dev
 ARG BUILDER_BASE_REF=${BUILDER_BASE_IMAGE}
@@ -70,9 +71,9 @@ RUN set -e; \
         phpize && ./configure && make -j"$(nproc)" install; \
     done
 
-RUN extension_dir="$(php-config --extension-dir)" && \
-    mkdir -p /opt/dhi-extensions && \
-    cp -a "$(dirname "$extension_dir")/." /opt/dhi-extensions/
+RUN extension_root="$(dirname "$(php-config --extension-dir)")" && \
+    mkdir -p "/opt/dhi-extensions$extension_root" && \
+    cp -a "$extension_root/." "/opt/dhi-extensions$extension_root/"
 
 # Collect shared library deps the extensions need at runtime.
 # Two-pass scan using temp files (nested while-read-in-pipe fails in POSIX sh):
@@ -142,9 +143,10 @@ RUN cd /src && \
 
 # ---------------------------------------------------------------------------
 # Hardened runtime
-# DHI's Alpine PHP is configured with prefix /usr and sysconfdir
-# /etc/php-<major>. The builder normalizes PHP's extension tree into
-# /opt/dhi-extensions so this COPY matches the runtime extension_dir root.
+# DHI's alpine3.22 PHP lives under /opt/php-<major>; alpine3.23+ uses prefix
+# /usr and sysconfdir /etc/php-<major>, with /opt/php-<major> symlinks into it.
+# Config is copied to the /opt/php-<major> paths so both layouts work, and the
+# builder stages extensions under their real extension_dir path.
 # ---------------------------------------------------------------------------
 FROM runtime-base
 
@@ -155,19 +157,19 @@ ARG PHP_VERSION_MAJOR
 LABEL org.opencontainers.image.base.name="${RUNTIME_BASE_IMAGE}" \
       org.opencontainers.image.base.digest="${RUNTIME_BASE_DIGEST}"
 
-COPY --from=builder /opt/dhi-extensions /usr/lib/php/extensions
+COPY --from=builder /opt/dhi-extensions/ /
 COPY --from=builder /opt/runtime-libs/ /
 COPY --from=builder /usr/share/mime /usr/share/mime
-COPY --from=builder /opt/dhi-conf/zz-extensions.ini  /etc/php-${PHP_VERSION_MAJOR}/conf.d/zz-extensions.ini
-COPY _shared/zz-performance.ini /etc/php-${PHP_VERSION_MAJOR}/conf.d/zz-performance.ini
-COPY --from=builder /opt/dhi-conf/zz-fpm-pool.conf   /etc/php-${PHP_VERSION_MAJOR}/php-fpm.d/zz-fpm-pool.conf
+COPY --from=builder /opt/dhi-conf/zz-extensions.ini  /opt/php-${PHP_VERSION_MAJOR}/etc/php/conf.d/zz-extensions.ini
+COPY _shared/zz-performance.ini /opt/php-${PHP_VERSION_MAJOR}/etc/php/conf.d/zz-performance.ini
+COPY --from=builder /opt/dhi-conf/zz-fpm-pool.conf   /opt/php-${PHP_VERSION_MAJOR}/etc/php-fpm.d/zz-fpm-pool.conf
 
 COPY --from=go-builder /fcgi-health /usr/local/bin/fcgi-health
 
 ENV HOME="/tmp" \
     XDG_CACHE_HOME="/tmp/.cache" \
     PATH="/app/vendor/bin:${PATH}" \
-    PHP_INI_SCAN_DIR="/etc/php-${PHP_VERSION_MAJOR}/conf.d:/opt/mode/conf.d"
+    PHP_INI_SCAN_DIR="/opt/php-${PHP_VERSION_MAJOR}/etc/php/conf.d:/opt/mode/conf.d"
 
 WORKDIR /app
 EXPOSE 9000

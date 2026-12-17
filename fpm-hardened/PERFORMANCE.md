@@ -135,7 +135,7 @@ opcache.revalidate_freq=0
 ```
 
 Alternatively, set `opcache.enable=0` there. The image scans its version-specific
-`/etc/php-8.x/conf.d` first and `/opt/mode/conf.d` afterward, so project INI files
+`/opt/php-8.x/etc/php/conf.d` first and `/opt/mode/conf.d` afterward, so project INI files
 override the shared defaults. Restart FPM after changing overrides.
 
 The realpath cache is disabled when `open_basedir` is set, regardless of the

@@ -374,7 +374,6 @@ jobs:
             --rm \
             --pull always \
             --platform linux/amd64 \
-            --entrypoint /usr/bin/php \
             "${IMAGE_REPO}:${IMAGE_TAG}" \
             -m > /tmp/php-modules.txt
 

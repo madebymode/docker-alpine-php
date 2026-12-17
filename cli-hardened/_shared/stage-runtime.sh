@@ -4,7 +4,7 @@ set -eu
 output=/opt/cli-runtime
 runtime=/mnt/runtime
 extension_dir=$(php-config --extension-dir)
-ini_dir="$output/etc/php-$PHP_VERSION_MAJOR/conf.d"
+ini_dir="$output$(php -r 'echo PHP_CONFIG_FILE_SCAN_DIR;')"
 
 mkdir -p "$output$extension_dir" "$ini_dir" "$output/usr/share"
 cp -a /usr/share/mime "$output/usr/share/"

@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1
 ARG PHP_VERSION_MAJOR=8.2
-ARG ALPINE_VERSION=3.24
+# DHI ships PHP security fixes on alpine3.22 first; see docs/builds.md (catalog#801).
+ARG ALPINE_VERSION=3.22
 ARG BUILDER_BASE_IMAGE=dhi.io/php:${PHP_VERSION_MAJOR}-alpine${ALPINE_VERSION}-dev
 ARG BUILDER_BASE_REF=${BUILDER_BASE_IMAGE}
 ARG RUNTIME_BASE_IMAGE=dhi.io/php:${PHP_VERSION_MAJOR}-alpine${ALPINE_VERSION}
@@ -29,14 +30,14 @@ COPY --from=builder /opt/cli-runtime/ /
 
 ENV HOME=/tmp \
     XDG_CACHE_HOME=/tmp/.cache \
-    PHP_INI_SCAN_DIR=/etc/php-${PHP_VERSION_MAJOR}/conf.d:/opt/mode/conf.d
+    PHP_INI_SCAN_DIR=/opt/php-${PHP_VERSION_MAJOR}/etc/php/conf.d:/opt/mode/conf.d
 
 WORKDIR /app
 USER 65532:65532
 
 # Check extension loading and CLI behavior on each target architecture.
 RUN --mount=type=bind,source=_shared/check-runtime.php,target=/check-runtime.php \
-    ["/usr/bin/php", "/check-runtime.php"]
+    ["php", "/check-runtime.php"]
 
-ENTRYPOINT ["/usr/bin/php"]
+ENTRYPOINT ["php"]
 CMD ["-v"]

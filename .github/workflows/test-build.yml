@@ -196,7 +196,7 @@ jobs:
             --file "$DIR/Dockerfile" \
             "./${{ matrix.type }}"
 
-          docker run --rm --entrypoint /usr/bin/php "$SMOKE_TAG" -m > /tmp/php-modules.txt
+          docker run --rm "$SMOKE_TAG" -m > /tmp/php-modules.txt
 
           for ext in bcmath bz2 exif gd mysqli pdo_mysql zip; do
             if ! grep -Fxq "$ext" /tmp/php-modules.txt; then

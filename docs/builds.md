@@ -105,7 +105,35 @@ Hardened images use [CIS Docker Hardened Images (DHI)](https://dhi.io) as both t
 2. **Go builder** (`golang:alpine`): compiles a static `fcgi-health` binary used as the FPM health probe
 3. **Runtime** (`dhi.io/php:<version>-alpine<alpine>-fpm`): a CIS-hardened, non-root, read-only base — copies only the compiled extension artifacts, runtime libraries, and the health probe
 
-The DHI PHP stages use Alpine 3.24. The Go stage uses Alpine 3.25 and copies only the statically linked probe into the runtime.
+The DHI PHP stages use Alpine 3.22 (see [Why the hardened images use DHI Alpine 3.22](#why-the-hardened-images-use-dhi-alpine-322)). The Go stage uses Alpine 3.25 and copies only the statically linked probe into the runtime.
+
+#### Why the hardened images use DHI Alpine 3.22
+
+Both hardened image types (`cli-hardened` and `fpm-hardened`) build on `dhi.io/php:<major>-alpine3.22*` rather than the newer 3.23 or 3.24 variants. DHI's 3.22 images get PHP security releases roughly 10 to 11 hours before its 3.24 images. With a critical CVE, that is 10 to 11 fewer hours running a known-vulnerable PHP once the fix is public. The details are in [docker-hardened-images/catalog#801](https://github.com/docker-hardened-images/catalog/issues/801), especially [this comment](https://github.com/docker-hardened-images/catalog/issues/801#issuecomment-7813450571).
+
+DHI builds PHP in two different ways:
+
+- **alpine3.22**: the image definition compiles PHP from the php.net tarball itself. A PHP release reaches these images as soon as DHI commits the version bump.
+- **alpine3.23 and alpine3.24**: the image installs a `pkg-php` package pinned to an exact version (e.g. `php-8.5=8.5.13-r0`). DHI first publishes the new package, and the images only rebuild after a second commit bumps that pin.
+
+The second bump is where the wait comes from. For the 19 November 2026 security release (14:00 UTC), DHI's 3.22 images were patched about 1.5 hours after upstream (15:25–15:47 UTC). Its alpine3.24 images arrived at 00:10–02:47 UTC the next day, roughly 9 to 11 hours behind 3.22. The 17 December 2026 release (CVE-2026-128988 and others) followed the same pattern: 3.22 was patched within about 1.5 hours, while 3.23 and 3.24 were still on the previous release hours later.
+
+To see what DHI has shipped, check its [log repo](https://github.com/docker-hardened-images/log/commits/main/dhi/php) or inspect the registry directly; the Docker Hub catalog page lags behind the registry.
+
+```bash
+docker buildx imagetools inspect dhi.io/php:8.5-alpine3.22
+```
+
+The two layouts differ, so the Dockerfiles avoid hardcoding either one:
+
+| | alpine3.22 | alpine3.23+ |
+|---|---|---|
+| PHP prefix | `/opt/php-<major>` | `/usr` (with `/opt/php-<major>` symlinks) |
+| Config / scan dir | `/opt/php-<major>/etc/php/conf.d` | `/etc/php-<major>/conf.d` |
+| CLI binary | `/opt/php-<major>/bin/php` | `/usr/bin/php` |
+| `php` CLI in the `-fpm` image | not included | `/usr/bin/php` |
+
+The images use `/opt/php-<major>/...` paths, `php` resolved through `PATH`, and `php-config` / `PHP_CONFIG_FILE_SCAN_DIR` at build time, so either base works. Downstream compose files should set `PHP_INI_SCAN_DIR=/opt/php-<major>/etc/php/conf.d:/opt/mode/conf.d`, or leave it unset; the image sets that value itself. To move to a newer Alpine, change `ALPINE_VERSION` in the hardened `.env` files and refresh `.github/dhi-digests.json`. Do this only once DHI ships PHP security releases on that base as quickly as on 3.22.
 
 The DHI base image digests are pinned in [`.github/dhi-digests.json`](../.github/dhi-digests.json) and updated daily. A digest change triggers a full rebuild of all hardened versions.
 

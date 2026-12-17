@@ -168,15 +168,12 @@ together with the required
 mounts and tmpfs paths.
 
 After starting the service, you can inspect the main process without needing
-a shell in the hardened image:
+a shell or PHP CLI in the hardened image. Join its PID namespace from a
+throwaway container instead:
 
 ```sh
-docker compose exec php /usr/bin/php -r '
-foreach (file("/proc/1/status") as $line) {
-    if (preg_match("/^(Uid|Gid|NoNewPrivs|CapEff|Seccomp):/", $line)) {
-        echo $line;
-    }
-}'
+docker run --rm --pid "container:$(docker compose ps -q php)" alpine:3.22 \
+    grep -E '^(Uid|Gid|NoNewPrivs|CapEff|Seccomp):' /proc/1/status
 ```
 
 Confirm the UID/GID values are nonzero, `NoNewPrivs` is `1`, and `CapEff` is
