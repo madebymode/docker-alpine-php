@@ -340,8 +340,18 @@ jobs:
       - name: Install pinned OpenVEX validator and attestation tool
         if: ${{ endsWith(matrix.type, '-hardened') }}
         run: |
-          GOBIN="$RUNNER_TEMP/vexctl-bin" go install github.com/openvex/vexctl@9f3461445f0ab76553eac55132a9084a2d1a4e63
-          GOBIN="$RUNNER_TEMP/vexctl-bin" go install oras.land/oras/cmd/oras@v1.3.6
+          # proxy.golang.org occasionally drops a stream mid-download
+          # (INTERNAL_ERROR); retry rather than failing the whole matrix.
+          install() {
+            for attempt in 1 2 3 4; do
+              GOBIN="$RUNNER_TEMP/vexctl-bin" go install "$1" && return 0
+              echo "go install $1 failed (attempt $attempt); retrying" >&2
+              sleep $((attempt * 15))
+            done
+            return 1
+          }
+          install github.com/openvex/vexctl@9f3461445f0ab76553eac55132a9084a2d1a4e63
+          install oras.land/oras/cmd/oras@v1.3.6
           echo "$RUNNER_TEMP/vexctl-bin" >> "$GITHUB_PATH"
 
       - name: Publish verified DHI VEX exceptions for hardened image
