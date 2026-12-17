@@ -259,6 +259,56 @@ class VexTests(unittest.TestCase):
             self.assertEqual(run.call_count, 1)
             self.assertIn("--strict", run.call_args.args[0])
 
+    def duplicate_id_upstream(self, directory, second_status="not_affected", extra_error=""):
+        """DHI alpine3.22 shape: one assessment repeated for two purl forms under one @id."""
+        document = vex()
+        first = document["statements"][0]
+        first["@id"] = "urn:uuid:be0f4560-a4a9-45d1-bd92-8a538616387b"
+        second = copy.deepcopy(first)
+        second["status"] = second_status
+        first["products"] = [{"@id": "pkg:apk/alpine/curl@8.14.1-r4?arch=x86_64&os_name=alpine&os_version=3.22"}]
+        second["products"] = [{"@id": "pkg:apk/alpine/curl@8.14.1-r4?os_name=alpine&os_version=3.22"}]
+        document["statements"] = [first, second]
+        upstream = directory / "amd64.upstream.vex.json"
+        upstream.write_text(json.dumps(document))
+        log = (f'upstream.vex.json: 1 errors, 0 warnings\n'
+               f'  error [statements] statements[1].@id: statement @id "{first["@id"]}" is already used by statements[0]; '
+               f'statement identifiers must be unique within a document\n{extra_error}')
+
+        def run(command, directory_, name, cwd=None):
+            if name.endswith("upstream-validate"):
+                (directory_ / f"{name}.log").write_text(log)
+                raise subprocess.CalledProcessError(1, command)
+            return ""
+        return upstream, run
+
+    def test_upstream_duplicate_ids_with_identical_assessments_are_accepted(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            upstream, fake = self.duplicate_id_upstream(directory)
+            with patch.object(dhi_vex, "run", side_effect=fake) as run:
+                dhi_vex.validate_and_attest(Path("child.vex.json"), directory, "amd64", upstream)
+            names = [call.args[2] for call in run.call_args_list]
+            self.assertEqual(names, ["amd64-upstream-validate", "amd64-openvex-validate", "amd64-openvex-attest"])
+            self.assertIn("--strict", run.call_args_list[1].args[0])
+
+    def test_upstream_duplicate_ids_with_different_assessments_block(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            upstream, fake = self.duplicate_id_upstream(directory, second_status="affected")
+            with patch.object(dhi_vex, "run", side_effect=fake) as run, self.assertRaises(subprocess.CalledProcessError):
+                dhi_vex.validate_and_attest(Path("child.vex.json"), directory, "amd64", upstream)
+            self.assertEqual(run.call_count, 1)
+
+    def test_other_upstream_validation_errors_still_block(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            upstream, fake = self.duplicate_id_upstream(
+                directory, extra_error="  error [status] statements[0].status: invalid status\n")
+            with patch.object(dhi_vex, "run", side_effect=fake) as run, self.assertRaises(subprocess.CalledProcessError):
+                dhi_vex.validate_and_attest(Path("child.vex.json"), directory, "amd64", upstream)
+            self.assertEqual(run.call_count, 1)
+
     def test_scout_failure_is_never_treated_as_verified(self):
         with tempfile.TemporaryDirectory() as temporary, patch.object(dhi_vex.subprocess, "run", return_value=subprocess.CompletedProcess("docker", 1, "", "signature invalid")):
             with self.assertRaises(subprocess.CalledProcessError):

@@ -233,12 +233,56 @@ def derive(document: dict, child_sbom: dict, image: str, source: str, built_at: 
     return derived
 
 
+DUPLICATE_STATEMENT_ID = re.compile(
+    r'^\s*error \[statements\] statements\[(\d+)\]\.@id: statement @id "([^"]+)" '
+    r'is already used by statements\[(\d+)\];')
+# Fields that carry the assessment itself; products may differ between the
+# duplicates (Scout lists the same package with and without an arch qualifier).
+ASSESSMENT_FIELDS = ("vulnerability", "status", "justification", "impact_statement",
+                     "action_statement", "action_statement_timestamp", "status_notes")
+
+
+def only_consistent_duplicate_ids(upstream: Path, log: str) -> bool:
+    """Accept vexctl's verdict only when every error is a repeated statement @id
+    whose statements make the identical assessment.
+
+    DHI's alpine3.22 documents repeat each statement for two purl forms of the
+    same package and reuse its @id. derive() already collapses duplicate
+    assessments, and the derived child document still has to pass --strict.
+    Any other error, or duplicates that disagree, still blocks publication.
+    """
+    errors = [line for line in log.splitlines() if re.match(r"^\s*error \[", line)]
+    if not errors:
+        return False
+    statements = json.loads(upstream.read_text()).get("statements", [])
+    for line in errors:
+        match = DUPLICATE_STATEMENT_ID.match(line)
+        if not match:
+            return False
+        later, identifier, first = int(match[1]), match[2], int(match[3])
+        if max(later, first) >= len(statements):
+            return False
+        pair = (statements[first], statements[later])
+        if any(statement.get("@id") != identifier for statement in pair):
+            return False
+        if any(pair[0].get(field) != pair[1].get(field) for field in ASSESSMENT_FIELDS):
+            return False
+    return True
+
+
 def validate_and_attest(vex_file: Path, directory: Path, architecture: str, upstream: Path | None = None) -> Path:
     binary = os.environ.get("VEXCTL", "vexctl")
     if upstream:
         # Preserve upstream formatting warnings as evidence; published child
         # documents must pass the stricter gate with zero warnings as well.
-        run([binary, "validate", str(upstream)], directory, f"{architecture}-upstream-validate")
+        try:
+            run([binary, "validate", str(upstream)], directory, f"{architecture}-upstream-validate")
+        except subprocess.CalledProcessError:
+            log = (directory / f"{architecture}-upstream-validate.log").read_text()
+            if not only_consistent_duplicate_ids(upstream, log):
+                raise
+            print(f"Upstream DHI VEX for {architecture} reuses statement @ids for identical "
+                  f"assessments; accepted, see {architecture}-upstream-validate.log", flush=True)
     run([binary, "validate", "--strict", str(vex_file)], directory, f"{architecture}-openvex-validate")
     attestation = directory / f"{architecture}.intoto.json"
     # vexctl transfers the product's image digest to the in-toto subject, retaining
