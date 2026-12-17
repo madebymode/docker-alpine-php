@@ -4,9 +4,9 @@ Three-stage build on top of the [CIS Docker Hardened Image](https://dhi.io) runt
 
 | Stage | Base | Purpose |
 |-------|------|---------|
-| `builder` | `dhi.io/php:8.5-alpine3.22-dev` | Compiles extensions against DHI's exact PHP binary using `$PHP_SRC_DIR` |
+| `builder` | `dhi.io/php:8.5-alpine3.24-dev` | Compiles extensions against DHI's exact PHP binary using `$PHP_SRC_DIR` |
 | `go-builder` | `golang:1.27-alpine3.25` | Builds the static `fcgi-health` probe binary |
-| runtime | `dhi.io/php:8.5-alpine3.22-fpm` | CIS-hardened, non-root, read-only rootfs |
+| runtime | `dhi.io/php:8.5-alpine3.24-fpm` | CIS-hardened, non-root, read-only rootfs |
 
 The `-dev` variant is used as the builder because it shares the exact PHP ABI with the runtime — extensions compiled against the official `php:fpm-alpine` image are ABI-incompatible with DHI (different PCRE2 linking).
 
@@ -73,7 +73,7 @@ FPM pool: `pm=dynamic`, `max_children=20`, `max_requests=500`.
 
 - Runs as `nonroot` (DHI default) — no root user exists in the image
 - `read_only: true` — all writable state goes through bind mounts or tmpfs
-- PHP is installed under `/opt/php-8.5`, with config in `/opt/php-8.5/etc/php`
+- PHP is installed under `/usr`, with config in `/etc/php-8.5`; `/opt/php-8.5/etc/php` is a symlink to it, so the `/opt` paths below work on every DHI Alpine base
 - No package manager, no Composer
 
 ## Debugging
@@ -88,7 +88,7 @@ docker exec <container-name> php-fpm -i
 Build against the dev variant in a multi-stage Dockerfile:
 
 ```dockerfile
-FROM dhi.io/php:8.5-alpine3.22-dev AS builder
+FROM dhi.io/php:8.5-alpine3.24-dev AS builder
 RUN pecl install redis
 # OR for bundled extensions:
 RUN cd $PHP_SRC_DIR/ext/intl && phpize && ./configure && make && make install
@@ -97,7 +97,7 @@ RUN extension_root="$(dirname "$(php-config --extension-dir)")" && \
     mkdir -p "/opt/dhi-extensions$extension_root" && \
     cp -a "$extension_root/." "/opt/dhi-extensions$extension_root/"
 
-FROM dhi.io/php:8.5-alpine3.22-fpm
+FROM dhi.io/php:8.5-alpine3.24-fpm
 COPY --from=builder /opt/dhi-extensions/ /
 COPY custom-ext.ini /opt/php-8.5/etc/php/conf.d/
 ```

@@ -1,7 +1,6 @@
 # syntax=docker/dockerfile:1
 ARG PHP_VERSION_MAJOR=8.4
-# DHI ships PHP security fixes on alpine3.22 first; see docs/builds.md (catalog#801).
-ARG ALPINE_VERSION=3.22
+ARG ALPINE_VERSION=3.24
 ARG BUILDER_BASE_IMAGE=dhi.io/php:${PHP_VERSION_MAJOR}-alpine${ALPINE_VERSION}-dev
 ARG BUILDER_BASE_REF=${BUILDER_BASE_IMAGE}
 ARG RUNTIME_BASE_IMAGE=dhi.io/php:${PHP_VERSION_MAJOR}-alpine${ALPINE_VERSION}

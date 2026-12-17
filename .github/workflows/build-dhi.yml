@@ -2,10 +2,19 @@ name: Build DHI Images
 
 on:
   workflow_dispatch:
+    inputs:
+      versions:
+        description: Space- or comma-separated PHP majors to build (e.g. "8.3 8.4"); empty builds every hardened version
+        type: string
+        default: ''
   workflow_call:
     inputs:
       ref:
         description: Commit containing the updated DHI base image digests
+        type: string
+        default: ''
+      versions:
+        description: Space- or comma-separated PHP majors to build; empty builds every hardened version
         type: string
         default: ''
 
@@ -13,12 +22,40 @@ permissions:
   contents: write
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      fpm-hardened: ${{ steps.matrix.outputs.fpm-hardened }}
+      cli-hardened: ${{ steps.matrix.outputs.cli-hardened }}
+    steps:
+      - id: matrix
+        env:
+          VERSIONS: ${{ inputs.versions }}
+        run: |
+          # Empty output means "discover every version" in release.yml.
+          for type in fpm-hardened cli-hardened; do
+            if [[ -z "${VERSIONS//[ ,]/}" ]]; then
+              echo "$type=" >> "$GITHUB_OUTPUT"
+              continue
+            fi
+            matrix=$(tr ', ' '\n\n' <<< "$VERSIONS" | grep -E '.' | while read -r version; do
+              if [[ ! "$version" =~ ^[0-9]+\.[0-9]+$ ]]; then
+                echo "Invalid PHP major: $version" >&2
+                exit 1
+              fi
+              printf '{"type":"%s","version":"%s"}\n' "$type" "$version"
+            done | jq -cs .)
+            echo "$type=$matrix" >> "$GITHUB_OUTPUT"
+          done
+
   build-dhi:
+    needs: plan
     strategy:
       matrix:
         image_type: [fpm-hardened, cli-hardened]
     uses: ./.github/workflows/release.yml
     with:
       image_type: ${{ matrix.image_type }}
+      image_matrix: ${{ needs.plan.outputs[matrix.image_type] }}
       ref: ${{ inputs.ref || github.sha }}
     secrets: inherit
