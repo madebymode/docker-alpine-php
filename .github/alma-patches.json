@@ -9,7 +9,7 @@
   },
   "7.4": {
     "branch": "a8-stream-7.4",
-    "commit": "22a520b3518479c6c26e02677afc2a4c73dd6cb8"
+    "commit": "7d0648c867848802cedb66fcc120d9980cea607e"
   },
   "8.0": {
     "branch": "a8-stream-8.0",
