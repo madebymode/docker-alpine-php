@@ -15,7 +15,7 @@ The build applies the selected patches to PHP and recompiles it in two stages.
 ### Patcher stage
 
 1. Starts `FROM` the official PHP Alpine image for that version (e.g. `php:8.1.34-fpm-alpine3.22`)
-2. Downloads CVE/GHSA patches, cumulative `php-from-*` backports, and `php-gh<number>` prerequisites listed in the pinned `php.spec`, in spec order
+2. Downloads CVE/GHSA patches, cumulative `php-from-*` backports, and `php-gh<number>` prerequisites listed in the pinned `php.spec`, in spec order. A security patch name the filter doesn't recognize stops the build
 3. Applies the patches to the extracted PHP source (`docker-php-source extract`)
 4. Stamps the AlmaLinux commit SHA into the PHP version so `php --version` reflects the patch set (e.g. `PHP 8.1.34-1.alma.cec9b5f678e7`)
 5. Recompiles every configured PHP SAPI using the original image's `./configure` flags (`php-config --configure-options`), including CGI and phpdbg when present
@@ -41,6 +41,10 @@ the selected vendor patches. The release workflow requires these checks before
 publishing EOL images. Logs retain skipped tests and patches without PHPT tests
 as coverage gaps. The PHP 7.2 and 7.3 patch sets described here supplied no PHPT
 tests. A missing patch file or failed branch check stops the build or update.
+
+Two vendor tests for CVE-2026-128988 need a real GBK locale, which Alpine's C
+library doesn't provide. The checks list them as coverage gaps and instead
+confirm that shell metacharacters stay escaped after stray multibyte bytes.
 
 ## PHP 7.4 FPM validation results
 

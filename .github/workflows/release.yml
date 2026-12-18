@@ -10,6 +10,10 @@ on:
         description: Rebuild layers for package fixes; DHI base digests stay pinned
         type: boolean
         default: true
+      image_matrix:
+        description: JSON array of image type/version pairs to build; empty builds all images
+        type: string
+        default: ''
   workflow_call:
     inputs:
       image_type:

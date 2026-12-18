@@ -17,7 +17,7 @@ EOL_VERSIONS: dict[str, str] = {
     "7.2": "a8-stream-7.2",
     "7.3": "a8-stream-7.3",
     "7.4": "a8-stream-7.4",
-    "8.0": "a8-stream-8.0",
+    "8.0": "a9",
     "8.1": "a9-stream-8.1",
 }
 

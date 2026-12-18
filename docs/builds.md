@@ -185,7 +185,12 @@ Each tag also gets a timestamped variant (`-YYYYMMDDHHMM`). GitHub Releases are 
 
 ### Automated Updates
 
-**AlmaLinux patch checker** — queries the Gitea API for the HEAD commit of each EOL branch (`a8-stream-7.2` through `a9-stream-8.1`). A new commit updates `.github/alma-patches.json` and triggers EOL image rebuilds.
+**AlmaLinux patch checker** — queries the Gitea API for the HEAD commit of each EOL branch (`a8-stream-7.2`, `a8-stream-7.3`, `a8-stream-7.4`, `a9` for PHP 8.0, and `a9-stream-8.1`). A new commit updates `.github/alma-patches.json` and triggers EOL image rebuilds. To rebuild only some images by hand, pass `image_matrix` to the release workflow:
+
+```sh
+gh workflow run release.yml --ref master \
+  -f image_matrix='[{"type":"cli","version":"7.4"},{"type":"fpm","version":"7.4"}]'
+```
 
 **PHP version updater** — reads Docker official-images metadata, matches each tracked PHP `major.minor` + Alpine line, and bumps the `PHP_VERSION` field in matching `.env` files. Only affected directories are passed to the release workflow.
 

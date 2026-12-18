@@ -20,7 +20,7 @@ RUN set -eux; \
     mkdir -p /tmp/patches; \
     wget -q "https://git.almalinux.org/rpms/php/raw/commit/${ALMA_COMMIT}/SPECS/php.spec" \
          -O /tmp/php.spec; \
-    awk '/^Patch[0-9]+:/ { name=$2; if (tolower(name) ~ /-(cve|ghsa)-/ || name ~ /^php-gh[0-9]+[.]patch$/ || name ~ /^php-from-[0-9.]+[.]patch$/) print name }' /tmp/php.spec \
+    awk '/^Patch[0-9]+:/ { name=$2; if (tolower(name) ~ /-(cve|ghsa)-/ || name ~ /^php-gh[0-9]+[.]patch$/ || name ~ /^php-from-[0-9.]+(-to-[0-9.]+)?[.]patch$/) print name; else if (tolower(name) ~ /cve|ghsa|-from-|-gh[0-9]/) { print "Unrecognized security patch name: " name > "/dev/stderr"; bad=1 } } END { exit bad }' /tmp/php.spec \
         > /tmp/patch-order.txt; \
     while IFS= read -r name; do \
         wget -q "https://git.almalinux.org/rpms/php/raw/commit/${ALMA_COMMIT}/SOURCES/${name}" \

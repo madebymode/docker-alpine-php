@@ -20,7 +20,7 @@ RUN set -eux; \
     mkdir -p /tmp/patches; \
     wget -q "https://git.almalinux.org/rpms/php/raw/commit/${ALMA_COMMIT}/SPECS/php.spec" \
          -O /tmp/php.spec; \
-    awk '/^Patch[0-9]+:/ { name=$2; if (tolower(name) ~ /-(cve|ghsa)-/ || name ~ /^php-gh[0-9]+[.]patch$/ || name ~ /^php-from-[0-9.]+[.]patch$/) print name }' /tmp/php.spec \
+    awk '/^Patch[0-9]+:/ { name=$2; if (tolower(name) ~ /-(cve|ghsa)-/ || name ~ /^php-gh[0-9]+[.]patch$/ || name ~ /^php-from-[0-9.]+(-to-[0-9.]+)?[.]patch$/) print name; else if (tolower(name) ~ /cve|ghsa|-from-|-gh[0-9]/) { print "Unrecognized security patch name: " name > "/dev/stderr"; bad=1 } } END { exit bad }' /tmp/php.spec \
         > /tmp/patch-order.txt; \
     while IFS= read -r name; do \
         wget -q "https://git.almalinux.org/rpms/php/raw/commit/${ALMA_COMMIT}/SOURCES/${name}" \
@@ -39,13 +39,6 @@ RUN set -eu; \
         patch --batch --forward -p1 < "$p"; \
         echo "  - ${name}" >> /etc/php-alma-patches.txt; \
     done < /tmp/patch-order.txt
-
-# Alma's PHAR backport references signature modes added after PHP 8.0.
-# Keep the public-key downgrade check for every mode supported by this branch.
-RUN set -eu; \
-    grep -Fq 'sig_type != PHAR_SIG_OPENSSL && sig_type != PHAR_SIG_OPENSSL_SHA256 && sig_type != PHAR_SIG_OPENSSL_SHA512' ext/phar/util.c; \
-    sed -i 's/ && sig_type != PHAR_SIG_OPENSSL_SHA256 && sig_type != PHAR_SIG_OPENSSL_SHA512//' ext/phar/util.c; \
-    printf 'compatibility: PHP 8.0 PHAR supports only PHAR_SIG_OPENSSL\n' >> /etc/php-alma-patches.txt
 
 RUN set -eux; \
     ./configure $(php-config --configure-options) --with-iconv=/usr/local; \

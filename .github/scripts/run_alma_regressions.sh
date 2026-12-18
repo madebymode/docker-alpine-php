@@ -168,8 +168,43 @@ for patch_file in /tmp/patches/*.patch; do
         echo "COVERAGE GAP: no vendor PHPT tests in ${patch_file##*/}"
     fi
 done
-awk '/^\+\+\+ / { path=$2; sub(/^[^\/]+\//, "", path); if (path ~ /[.]phpt$/) print path }' \
-    /tmp/patches/*.patch | sort -u > /tmp/alma-tests.txt
+# Read patches in the order they were applied: a later patch can delete or
+# rename a test that an earlier one added.
+while IFS= read -r name; do cat "/tmp/patches/$name"; done < /tmp/patch-order.txt | awk '
+    function test_path(path) { sub(/^[^\/]+\//, "", path); return path }
+    /^--- / { old=test_path($2); next }
+    /^\+\+\+ \/dev\/null/ { delete tests[old]; next }
+    /^\+\+\+ / { path=test_path($2); if (path ~ /[.]phpt$/) tests[path]=1 }
+    END { for (path in tests) print path }' | sort > /tmp/alma-tests.txt
+
+# musl accepts any locale name but always uses UTF-8, so these two tests don't
+# skip and then compare GBK output that musl can't produce. Check the property
+# they protect instead: no shell metacharacter survives after a stray lead byte.
+gbk_tests='ext/standard/tests/general_functions/ghsa-wxf2-5vpc-9r32(-output)?[.]phpt'
+if grep -Exq "$gbk_tests" /tmp/alma-tests.txt &&
+    php -r 'exit(setlocale(LC_CTYPE, "xx_INVALID.NOPE") === false ? 1 : 0);'; then
+    grep -Ex "$gbk_tests" /tmp/alma-tests.txt | sed 's/^/COVERAGE GAP: needs a real GBK locale: /'
+    grep -Exv "$gbk_tests" /tmp/alma-tests.txt > /tmp/alma-tests.runnable
+    mv /tmp/alma-tests.runnable /tmp/alma-tests.txt
+    php <<'PHP'
+<?php
+foreach (array('C', 'zh_CN.GBK') as $locale) {
+    setlocale(LC_CTYPE, $locale);
+    foreach (array('|', '`', ';', '&', '$', '\\', '"', "'") as $meta) {
+        foreach (array("\x81", "\x95") as $lead) {
+            $escaped = escapeshellcmd("a" . $lead . $meta . "b");
+            if (!preg_match('/\\\\' . preg_quote($meta, '/') . 'b$/', $escaped)) {
+                fwrite(STDERR, "Unescaped " . bin2hex($meta) . " after a stray lead byte\n");
+                exit(1);
+            }
+            $argument = "a" . $lead . "'; echo INJECTED; '";
+            if (trim(shell_exec('printf %s ' . escapeshellarg($argument) . ' | wc -l')) !== '0') exit(1);
+        }
+    }
+}
+echo "PASS: shell metacharacters stay escaped after stray multibyte lead bytes\n";
+PHP
+fi
 if [ ! -s /tmp/alma-tests.txt ]; then
     echo 'No vendor PHPT tests supplied; only direct runtime checks ran.'
     exit 0
@@ -198,5 +233,10 @@ if [ -x /usr/local/bin/phpdbg ]; then
 fi
 export TEST_PHP_FPM_EXECUTABLE=/usr/local/sbin/php-fpm
 export TEST_FPM_EXECUTABLE=/usr/local/sbin/php-fpm
+# The official FPM image turns off fastcgi.logging. Vendor tests expect PHP's
+# default, and the client-abort tests never trigger an abort without it.
+if [ -f /usr/local/etc/php/conf.d/docker-fpm.ini ]; then
+    sed -i '/^[[:space:]]*fastcgi[.]logging/d' /usr/local/etc/php/conf.d/docker-fpm.ini
+fi
 export REPORT_EXIT_STATUS=1 NO_INTERACTION=1
 su -s /bin/sh nobody -c 'cd /usr/src/php && php run-tests.php -q -p /usr/local/bin/php -r /tmp/alma-tests.txt'
