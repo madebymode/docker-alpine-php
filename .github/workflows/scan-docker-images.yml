@@ -65,7 +65,7 @@ jobs:
       - name: Set up Go for OpenVEX tools
         uses: actions/setup-go@v7.1.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.x'
           cache: false
 
       - name: Install pinned OpenVEX validator and attestation tool
