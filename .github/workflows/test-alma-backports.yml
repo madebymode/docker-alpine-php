@@ -30,7 +30,7 @@ jobs:
         version: ['7.2', '7.3', '7.4', '8.0', '8.1']
         sapi: [cli, fpm]
     steps:
-      - uses: actions/checkout@v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Test patch inventory and update failures
         run: python3 -m unittest discover -s .github/scripts -p 'test_alma_patches.py'
       - name: Build patched PHP and its extensions
@@ -58,7 +58,7 @@ jobs:
           docker rm alma-regressions || true
       - name: Save results including failures and skips
         if: always()
-        uses: actions/upload-artifact@v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: alma-${{ matrix.version }}-${{ matrix.sapi }}
           path: |
